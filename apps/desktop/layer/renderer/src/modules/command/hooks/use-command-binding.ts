@@ -26,7 +26,7 @@ export const defaultCommandShortcuts = {
 
   // Timeline commands
   [COMMAND_ID.timeline.refetch]: "R",
-  [COMMAND_ID.timeline.refreshFeed]: transformShortcut("$mod+R"),
+  [COMMAND_ID.timeline.refreshFeed]: "Shift+R",
   [COMMAND_ID.timeline.unreadOnly]: "U",
   [COMMAND_ID.timeline.switchToPrevious]: "K, ArrowUp",
   [COMMAND_ID.timeline.switchToNext]: "J, ArrowDown",

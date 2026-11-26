@@ -125,8 +125,7 @@ export const registerAppMenu = () => {
       role: "viewMenu",
       label: t("menu.view"),
       submenu: [
-        // The renderer binds CmdOrCtrl+R to the refresh button of its timeline.
-        { role: "reload", label: t("menu.reload"), accelerator: "F5" },
+        { role: "reload", label: t("menu.reload") },
         { role: "forceReload", label: t("menu.forceReload") },
         { role: "toggleDevTools", label: t("menu.toggleDevTools") },
         { type: "separator" },

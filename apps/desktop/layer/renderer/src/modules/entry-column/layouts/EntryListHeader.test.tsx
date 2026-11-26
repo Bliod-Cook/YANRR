@@ -3,7 +3,6 @@ import { GlobalFocusableProvider } from "@follow/components/common/Focusable/Glo
 import { FeedViewType } from "@follow/constants"
 import { feedActions } from "@follow/store/feed/store"
 import { subscriptionActions } from "@follow/store/subscription/store"
-import { getOS } from "@follow/utils/utils"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { atom, Provider } from "jotai"
 import * as React from "react"
@@ -91,17 +90,14 @@ const renderHeader = async (refetch: () => void) => {
   return { host, root }
 }
 
-const refreshShortcut = () => {
-  const isMac = getOS() === "macOS"
-  return new KeyboardEvent("keydown", {
-    key: "r",
+const refreshShortcut = () =>
+  new KeyboardEvent("keydown", {
+    key: "R",
     code: "KeyR",
-    ctrlKey: !isMac,
-    metaKey: isMac,
+    shiftKey: true,
     bubbles: true,
     cancelable: true,
   })
-}
 
 test.each(["click", "shortcut"])("refreshes a feed via %s before refetching", async (trigger) => {
   feedActions.upsertManyInSession([
