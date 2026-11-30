@@ -10,6 +10,7 @@ import type { Root } from "react-dom/client"
 import { createRoot } from "react-dom/client"
 import { afterEach, beforeAll, describe, expect, test, vi } from "vitest"
 
+import { AudioPlayer } from "~/atoms/player"
 import { setServerConfigs } from "~/atoms/server-configs"
 import { initializeDefaultGeneralSettings, setGeneralSetting } from "~/atoms/settings/general"
 import { jotaiStore } from "~/lib/jotai"
@@ -70,6 +71,7 @@ describe("ArticleLayout", () => {
     host = null
     setServerConfigs(null)
     initializeDefaultGeneralSettings()
+    vi.restoreAllMocks()
   })
 
   test("shows the AI summary when the server supports summaries without AI chat", async () => {
@@ -99,8 +101,12 @@ describe("ArticleLayout", () => {
     expect(host?.textContent).toContain("An overview of the episode.")
   })
 
-  test("renders the timestamps of an audio entry as seek points", async () => {
-    useEntryStore.setState({ data: { [episode.id]: episode } })
+  test("seeks from a timestamp after a line break in an audio entry", async () => {
+    useEntryStore.setState({
+      data: {
+        [episode.id]: { ...episode, content: "<p><strong>Chapters</strong><br>\n30:19 Intro</p>" },
+      },
+    })
     host = document.createElement("div")
     document.body.append(host)
     root = createRoot(host)
@@ -116,8 +122,15 @@ describe("ArticleLayout", () => {
     })
 
     const timestamp = [...host.querySelectorAll("article span")].find(
-      (span) => span.textContent === "01:30",
+      (span) => span.textContent?.trim() === "30:19",
     )
     expect(timestamp?.className).toContain("cursor-pointer")
+
+    vi.spyOn(AudioPlayer, "mount").mockImplementation(() => {})
+    const seek = vi.spyOn(AudioPlayer, "seek").mockImplementation(() => {})
+    await act(async () => {
+      timestamp?.dispatchEvent(new MouseEvent("click", { bubbles: true }))
+      await vi.waitFor(() => expect(seek).toHaveBeenCalledWith(1819))
+    })
   })
 })

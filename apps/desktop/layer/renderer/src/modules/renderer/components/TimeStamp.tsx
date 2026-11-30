@@ -25,7 +25,7 @@ export const TimeStamp = (props: { time: string }) => {
 
   if (!src) return <span>{props.time}</span>
 
-  const seekTo = timeStringToSeconds(props.time)
+  const seekTo = timeStringToSeconds(props.time.trim())
   if (typeof seekTo !== "number") return <span>{props.time}</span>
 
   return (
