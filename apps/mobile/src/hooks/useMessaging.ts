@@ -1,4 +1,5 @@
 import { useHasNotificationActions } from "@follow/store/action/hooks"
+import { useActionStore } from "@follow/store/action/store"
 import { ROUTE_FEED_IN_INBOX } from "@follow/store/constants/app"
 import { useWhoami } from "@follow/store/user/hooks"
 import { EventBus } from "@follow/utils/event-bus"
@@ -22,7 +23,7 @@ import {
   shouldRetryMessagingTokenRegistration,
 } from "@/src/lib/messaging-registration"
 import { useNavigation } from "@/src/lib/navigation/hooks"
-import { hasNotificationPermission } from "@/src/lib/permission"
+import { hasNotificationPermission, offerNotificationPermission } from "@/src/lib/permission"
 import { registerPushToken } from "@/src/lib/push-token"
 import { EntryDetailScreen } from "@/src/screens/(stack)/entries/[entryId]/EntryDetailScreen"
 
@@ -72,6 +73,12 @@ export function useUpdateMessagingToken() {
     })
 
     mutate({ userId })
+    // Actions edited here ask for the permission themselves; ones from another device are offered it
+    if (!useActionStore.getState().isDirty) {
+      offerNotificationPermission().catch((error) => {
+        console.error("Failed to offer the notification permission", error)
+      })
+    }
     return () => {
       unsubscribeTokenRefresh()
       unsubscribeGranted()

@@ -21,6 +21,7 @@ vi.mock("expo-notifications", () => ({
 }))
 vi.mock("../atoms/settings/ui", () => ({ getUISettings: () => ({}) }))
 vi.mock("./toast", () => ({ toast: { error: vi.fn() } }))
+vi.mock("./kv", () => ({ kv: {} }))
 
 it("tells push registration once the user grants the permission", async () => {
   const granted = vi.fn()

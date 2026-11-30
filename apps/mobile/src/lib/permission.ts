@@ -1,10 +1,13 @@
 import { EventBus } from "@follow/utils/event-bus"
 import * as Notifications from "expo-notifications"
 import { t } from "i18next"
-import { Platform } from "react-native"
+import { Alert, Platform } from "react-native"
 
 import { getUISettings } from "../atoms/settings/ui"
+import { kv } from "./kv"
 import { toast } from "./toast"
+
+const NOTIFICATION_PERMISSION_OFFERED_KEY = "notification:permission-offered"
 
 declare module "@follow/utils/event-bus" {
   interface CustomEvent {
@@ -42,6 +45,33 @@ export async function requestNotificationPermission() {
   // Push notifications register the device once they may be shown
   EventBus.dispatch("NOTIFICATION_PERMISSION_GRANTED")
   return true
+}
+
+/**
+ * Offers, once per device, to ask for the notification permission that notification actions need,
+ * as for actions that came from another device. The system asks only once the user taps to allow.
+ */
+export async function offerNotificationPermission() {
+  if (kv.getSync(NOTIFICATION_PERMISSION_OFFERED_KEY)) return
+
+  const { status, canAskAgain } = await Notifications.getPermissionsAsync()
+  // Checked again after the wait, so of offers that overlapped only the first prompts
+  if (status === "granted" || !canAskAgain || kv.getSync(NOTIFICATION_PERMISSION_OFFERED_KEY)) {
+    return
+  }
+
+  kv.setSync(NOTIFICATION_PERMISSION_OFFERED_KEY, "1")
+  Alert.alert(
+    t("permission.notification_prompt_title"),
+    t("permission.notification_prompt_message"),
+    [
+      { text: t("words.cancel", { ns: "common" }), style: "cancel" },
+      {
+        text: t("permission.notification_prompt_allow"),
+        onPress: () => void requestNotificationPermission(),
+      },
+    ],
+  )
 }
 
 /**
