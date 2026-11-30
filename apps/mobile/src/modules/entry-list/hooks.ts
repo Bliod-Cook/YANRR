@@ -59,11 +59,12 @@ export function useEntryListViewability({
       setVisibleIds(ids)
       debouncedFetchEntryContentByStream(ids)
 
-      if (disabled) {
-        seenRef.current = new Set()
+      // What is on screen while marking is off only becomes what the next scroll is measured from:
+      // whatever moved meanwhile, by a refresh, a change of the list or out of sight, is not read
+      if (disabled || paused || !isLoggedIn) {
+        seenRef.current = new Set(ids)
         return
       }
-      if (paused || !isLoggedIn) return
 
       // Scrolling down past the top, which leaves out the rebound of a pull to refresh
       const { offset, isScrollingDown } = scrollRef.current
