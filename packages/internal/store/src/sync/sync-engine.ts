@@ -179,9 +179,15 @@ class SyncEngine {
   private pullTimer: ReturnType<typeof setTimeout> | null = null
   private intervalTimer: ReturnType<typeof setInterval> | null = null
   private listenersAttached = false
+  private pullsWhileHidden = false
 
   getLastSyncId() {
     return this.lastSyncId
+  }
+
+  /** Keep the interval pulls going while the page is hidden, for an app still showing counts */
+  setPullsWhileHidden(enabled: boolean) {
+    this.pullsWhileHidden = enabled
   }
 
   /** Load the cursor, attach the triggers and run the first pull. Call once after hydration. */
@@ -864,7 +870,7 @@ class SyncEngine {
     })
 
     this.intervalTimer = setInterval(() => {
-      if (typeof document !== "undefined" && document.hidden) return
+      if (!this.pullsWhileHidden && typeof document !== "undefined" && document.hidden) return
       void this.pull("interval")
     }, PULL_INTERVAL_MS)
 

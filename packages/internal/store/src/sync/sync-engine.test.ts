@@ -235,6 +235,39 @@ describe("syncEngine", () => {
     expect(isSyncEngineActive()).toBe(true)
   })
 
+  // Ahead of the other tests that start the engine: it attaches its interval only once.
+  it("pulls on the interval while hidden only for an app that asks to", async () => {
+    await seedCursor(80)
+    await follow(feedSubscription("feed-1"))
+    await seedUnread({ "feed-1": 1 })
+    deltaMock.mockResolvedValueOnce(deltaResponse([], { lastSyncId: 80 }))
+    // A window closed or minimized to the Dock
+    vi.stubGlobal("document", { hidden: true })
+    vi.useFakeTimers()
+    try {
+      await syncEngine.start()
+      await vi.advanceTimersByTimeAsync(0)
+      deltaMock.mockClear()
+
+      await vi.advanceTimersByTimeAsync(60_000)
+      expect(deltaMock).not.toHaveBeenCalled()
+
+      deltaMock.mockResolvedValueOnce(deltaResponse([newEntriesAction(81, "feed-1", 2)]))
+      syncEngine.setPullsWhileHidden(true)
+      await vi.advanceTimersByTimeAsync(60_000)
+      expect(deltaMock).toHaveBeenCalledTimes(1)
+      expect(useUnreadStore.getState().data["feed-1"]).toBe(3)
+
+      syncEngine.setPullsWhileHidden(false)
+      await vi.advanceTimersByTimeAsync(60_000)
+      expect(deltaMock).toHaveBeenCalledTimes(1)
+    } finally {
+      vi.useRealTimers()
+      vi.unstubAllGlobals()
+      syncEngine.setPullsWhileHidden(false)
+    }
+  })
+
   it("bootstraps once someone is signed in after a launch without a session user", async () => {
     stateMock.mockResolvedValue({ code: 0, data: { lastSyncId: 42 } })
     // A fresh profile: nobody is known to be signed in until the session check answers

@@ -1,9 +1,12 @@
 import { useMobile } from "@follow/components/hooks/useMobile.js"
 import { useIsDark } from "@follow/hooks"
+import { IN_ELECTRON } from "@follow/shared/constants"
 import { getAccentColorValue } from "@follow/shared/settings/constants"
 import type { UISettings } from "@follow/shared/settings/interface"
+import { syncEngine } from "@follow/store/sync/sync-engine"
 import { useUnreadAll } from "@follow/store/unread/hooks"
 import { hexToHslString } from "@follow/utils"
+import { getOS } from "@follow/utils/utils"
 import i18next from "i18next"
 import { useEffect, useInsertionEffect, useLayoutEffect } from "react"
 
@@ -19,12 +22,20 @@ import { buildAppFontFamily } from "~/lib/font-family"
 import { loadLanguageAndApply } from "~/lib/load-language"
 
 /** The dock badge shows the unread count the app knows, and nothing else writes it */
-const useUpdateDockBadge = (setting: UISettings) => {
+export const useUpdateDockBadge = (setting: UISettings) => {
   const unreadCount = useUnreadAll()
 
   useEffect(() => {
     ipcServices?.dock.setDockBadge(setting.showDockBadge ? unreadCount : 0)
   }, [unreadCount, setting.showDockBadge])
+
+  // Closing or minimizing the window on macOS only hides the page, while the badge stays in
+  // the Dock: the counts behind it keep coming in from the sync engine.
+  useEffect(() => {
+    if (!IN_ELECTRON || getOS() !== "macOS" || !setting.showDockBadge) return
+    syncEngine.setPullsWhileHidden(true)
+    return () => syncEngine.setPullsWhileHidden(false)
+  }, [setting.showDockBadge])
 }
 const useUISettingSync = () => {
   const setting = useUISettingValue()
