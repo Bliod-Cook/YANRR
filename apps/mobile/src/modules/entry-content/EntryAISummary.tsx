@@ -6,7 +6,7 @@ import type { FC } from "react"
 import { useCallback, useMemo } from "react"
 import { useTranslation } from "react-i18next"
 
-import { useAiEnabled } from "@/src/atoms/server-configs"
+import { useServerConfigs } from "@/src/atoms/server-configs"
 import { useActionLanguage, useGeneralSettingKey } from "@/src/atoms/settings/general"
 import { ErrorBoundary } from "@/src/components/common/ErrorBoundary"
 import { Text } from "@/src/components/ui/typography/Text"
@@ -42,9 +42,12 @@ export const EntryAISummary: FC<{
   const ctx = useEntryContentContext()
   const showReadability = useAtomValue(ctx.showReadabilityAtom)
   const showAISummaryOnce = useAtomValue(ctx.showAISummaryAtom)
-  const aiEnabled = useAiEnabled()
+  const serverConfigs = useServerConfigs()
   const summarySetting = useGeneralSettingKey("summary")
-  const showAISummary = aiEnabled && (summarySetting || showAISummaryOnce)
+  const wantsAISummary = summarySetting || showAISummaryOnce
+  const canRequestSummary = serverConfigs?.ai === true && wantsAISummary
+  // Before the server configs arrive (e.g. an offline cold start), a cached summary is still shown
+  const canShowCachedSummary = !serverConfigs && wantsAISummary
   const entry = useEntry(
     entryId,
     useCallback(
@@ -64,7 +67,7 @@ export const EntryAISummary: FC<{
     entryId,
     target: entry?.target || "content",
     actionLanguage,
-    enabled: showAISummary,
+    enabled: canRequestSummary,
   })
   const maybeMarkdown = showReadability
     ? summary?.readabilitySummary || summary?.summary
@@ -83,7 +86,7 @@ export const EntryAISummary: FC<{
   const handleRetry = useCallback(() => {
     refetchSummary()
   }, [refetchSummary])
-  if (!showAISummary) return null
+  if (!canRequestSummary && !(canShowCachedSummary && summaryToShow)) return null
   return (
     <ErrorBoundary
       fallbackRender={() => (
@@ -96,9 +99,11 @@ export const EntryAISummary: FC<{
         className="my-3"
         rawSummaryForCopy={normalizedSummary || undefined}
         summary={summaryToShow}
-        pending={status === SummaryGeneratingStatus.Pending}
-        error={summaryError}
-        onRetry={status === SummaryGeneratingStatus.Error ? handleRetry : undefined}
+        pending={canRequestSummary && status === SummaryGeneratingStatus.Pending}
+        error={canRequestSummary ? summaryError : null}
+        onRetry={
+          canRequestSummary && status === SummaryGeneratingStatus.Error ? handleRetry : undefined
+        }
       />
     </ErrorBoundary>
   )
