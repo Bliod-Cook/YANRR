@@ -26,8 +26,8 @@ describe("findFragmentTarget", () => {
     expect(findFragmentTarget(container, "#section-2")?.textContent).toBe("Two")
   })
 
-  it("finds the target when the link already carries the prefix", () => {
-    const container = render(`<li id="user-content-fn1">Note</li>`)
+  it("finds the target when the content's own ids and links already carry the prefix", () => {
+    const container = render(`<li id="user-content-user-content-fn1">Note</li>`)
 
     expect(findFragmentTarget(container, "#user-content-fn1")?.textContent).toBe("Note")
   })

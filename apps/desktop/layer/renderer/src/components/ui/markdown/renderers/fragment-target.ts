@@ -1,9 +1,15 @@
 // The client's HTML sanitizer prefixes ids to keep them from clobbering the app's own, while
-// links in the content still point at the original ids.
+// links in the content still point at the original ids. Content rendered by GitHub-style
+// Markdown already carries the prefix in its ids and links, so the prefix may repeat.
 const SANITIZER_ID_PREFIX = "user-content-"
 
-const stripSanitizerPrefix = (id: string) =>
-  id.startsWith(SANITIZER_ID_PREFIX) ? id.slice(SANITIZER_ID_PREFIX.length) : id
+const stripSanitizerPrefix = (id: string) => {
+  let value = id
+  while (value.startsWith(SANITIZER_ID_PREFIX)) {
+    value = value.slice(SANITIZER_ID_PREFIX.length)
+  }
+  return value
+}
 
 const decodeFragment = (fragment: string) => {
   try {
