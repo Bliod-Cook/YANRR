@@ -12,74 +12,81 @@ export type WebViewEntry = Pick<EntryModel, "content" | "url" | "media" | "attac
   siteUrl?: string | null
 }
 
-const dispatch = <T extends AppToPageType>(type: T, payload: AppToPagePayloads[T]) => {
-  SharedWebViewModule.dispatch?.(type, JSON.stringify(payload))
-}
-
 /**
  * WebView JavaScript bridge manager
- * Provides a centralized way to execute JavaScript functions in the WebView
+ * Provides a centralized way to execute JavaScript functions in the WebView, through `send`
  */
+export const createWebViewManager = (send: (type: string, payload?: string) => void) => {
+  const dispatch = <T extends AppToPageType>(type: T, payload: AppToPagePayloads[T]) => {
+    send(type, JSON.stringify(payload))
+  }
+
+  return {
+    /**
+     * Set code highlighting themes for light and dark modes
+     */
+    setCodeTheme(light: string, dark: string): void {
+      dispatch("setCodeTheme", { light, dark })
+    },
+
+    /**
+     * Set the current entry data in WebView. Takes a whole entry too, of which it sends only what
+     * the page renders.
+     */
+    setEntry(entry?: WebViewEntry | null): void {
+      if (!entry) return
+      const { content, url, media, attachments, spotlightRules, siteUrl } = entry
+      const payload: WebViewEntry = { content, url, media, attachments, spotlightRules, siteUrl }
+      dispatch("setEntry", payload)
+    },
+
+    /**
+     * Set spotlight rules for rich content highlighting in WebView
+     */
+    setSpotlights(spotlights: SpotlightRule[]): void {
+      dispatch("setSpotlights", spotlights)
+    },
+
+    /**
+     * Set root font size for the WebView
+     */
+    setRootFontSize(size = 16): void {
+      dispatch("setRootFontSize", size)
+    },
+
+    /**
+     * Toggle media display in WebView
+     */
+    setNoMedia(value: boolean): void {
+      dispatch("setNoMedia", value)
+    },
+
+    /**
+     * Set where the page loads images from: through the image proxy or from their hosts
+     */
+    setImageProxy(value: AppToPagePayloads["setImageProxy"]): void {
+      dispatch("setImageProxy", value)
+    },
+
+    /**
+     * Set reader render inline style preference
+     */
+    setReaderRenderInlineStyle(value: boolean): void {
+      dispatch("setReaderRenderInlineStyle", value)
+    },
+
+    /**
+     * Set reader typography (font family, line height and text color)
+     */
+    setReaderStyle(style: ReaderStylePayload): void {
+      dispatch("setReaderStyle", style)
+    },
+  }
+}
+
+/** For the WebView iOS shares between entries; Android has none */
 export const WebViewManager = {
-  /**
-   * Set code highlighting themes for light and dark modes
-   */
-  setCodeTheme(light: string, dark: string): void {
-    dispatch("setCodeTheme", { light, dark })
-  },
-
-  /**
-   * Set the current entry data in WebView. Takes a whole entry too, of which it sends only what
-   * the page renders.
-   */
-  setEntry(entry?: WebViewEntry | null): void {
-    if (!entry) return
-    const { content, url, media, attachments, spotlightRules, siteUrl } = entry
-    const payload: WebViewEntry = { content, url, media, attachments, spotlightRules, siteUrl }
-    dispatch("setEntry", payload)
-  },
-
-  /**
-   * Set spotlight rules for rich content highlighting in WebView
-   */
-  setSpotlights(spotlights: SpotlightRule[]): void {
-    dispatch("setSpotlights", spotlights)
-  },
-
-  /**
-   * Set root font size for the WebView
-   */
-  setRootFontSize(size = 16): void {
-    dispatch("setRootFontSize", size)
-  },
-
-  /**
-   * Toggle media display in WebView
-   */
-  setNoMedia(value: boolean): void {
-    dispatch("setNoMedia", value)
-  },
-
-  /**
-   * Set where the page loads images from: through the image proxy or from their hosts
-   */
-  setImageProxy(value: AppToPagePayloads["setImageProxy"]): void {
-    dispatch("setImageProxy", value)
-  },
-
-  /**
-   * Set reader render inline style preference
-   */
-  setReaderRenderInlineStyle(value: boolean): void {
-    dispatch("setReaderRenderInlineStyle", value)
-  },
-
-  /**
-   * Set reader typography (font family, line height and text color)
-   */
-  setReaderStyle(style: ReaderStylePayload): void {
-    dispatch("setReaderStyle", style)
-  },
+  ...createWebViewManager((type, payload) => SharedWebViewModule.dispatch?.(type, payload)),
 
   /**
    * Load a URL in the WebView

@@ -21,7 +21,7 @@ import { DebugPanel } from "./DebugPanel"
 import { useWebViewEntry, useWebViewMode } from "./hooks"
 import type { AudioSeekEvent } from "./index"
 import { prepareEntryRenderWebView } from "./index"
-import { NativeWebView } from "./native-webview"
+import { createEntryWebViewBridge, NativeWebView } from "./native-webview"
 
 type EntryContentWebViewProps = {
   entryId: string
@@ -43,8 +43,10 @@ export function EntryContentWebView(props: EntryContentWebViewProps) {
   const [contentHeight, setContentHeight] = useState(() => Dimensions.get("window").height)
   const { openLightbox } = useLightboxControls()
 
-  // Use custom hooks for WebView management
-  const { isLoading: isContentMissing } = useWebViewEntry(props)
+  // On Android the entry's WebView is made again as the mode changes or the content comes back,
+  // and gets the entry and its settings from here each time
+  const [bridge] = useState(createEntryWebViewBridge)
+  const { isLoading: isContentMissing } = useWebViewEntry({ ...props, bridge })
   const isLoading = isContentMissing && props.isContentPending !== false
   const { handleModeSwitch, mode } = useWebViewMode()
   const externalUrl = useEntryExternalUrl(props.entryId)
@@ -129,6 +131,7 @@ export function EntryContentWebView(props: EntryContentWebViewProps) {
           style={{ width: "100%", height: contentHeight, transform: [{ translateY: 0 }] }}
         >
           <NativeWebView
+            bridge={bridge}
             style={styles.webView}
             onContentHeightChange={(e) => {
               setContentHeight(e.nativeEvent.height)

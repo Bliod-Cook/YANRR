@@ -1,8 +1,7 @@
 import { useTypeScriptHappyCallback } from "@follow/hooks/shared"
 import type { PageToAppMessage } from "@follow/shared/webview-bridge"
-import { jotaiStore } from "@follow/utils"
-import { atom } from "jotai"
 import type * as React from "react"
+import { useCallback, useRef } from "react"
 import type { ViewProps } from "react-native"
 import { runOnJS, runOnUI } from "react-native-reanimated"
 import type { WebViewMessageEvent, WebViewNavigation, WebViewProps } from "react-native-webview"
@@ -11,50 +10,25 @@ import WebView from "react-native-webview"
 import { openLink } from "@/src/lib/native"
 
 import { useLightboxControls } from "../../ui/lightbox/lightboxState"
-import { createBridgeQueue } from "./bridge-queue"
+import type { PageBridge } from "./bridge-queue"
+import { createPageBridge } from "./bridge-queue"
 import { assertBridgeVersion } from "./bridge-version"
 import { htmlUrl } from "./constants"
 import { atEnd, atStart } from "./injected-js"
 
 type WebViewRef = WebView<WebViewProps>
 
-const webviewAtom = atom<WebViewRef | null>(null)
-
-const injectJavaScript = (js: string) => {
-  const webview = jotaiStore.get(webviewAtom)
-  if (!webview) {
-    // The script can hold a whole article, which must not reach the device log
-    console.warn("WebView not ready, injecting JavaScript failed")
-    return
-  }
-  return webview.injectJavaScript(js)
-}
-
-const bridgeQueue = createBridgeQueue((type, payload) => {
+const sendToPage = (webview: WebViewRef, type: string, payload?: string) => {
   const payloadExpr = payload != null ? `JSON.parse(${JSON.stringify(payload)})` : "null"
-  injectJavaScript(
+  webview.injectJavaScript(
     `;(function(){try{if(window.__FO_BRIDGE__&&typeof window.__FO_BRIDGE__.dispatch==='function'){window.__FO_BRIDGE__.dispatch(${JSON.stringify(
       type,
     )}, ${payloadExpr});}}catch(e){}})();`,
   )
-})
-
-export const dispatchToPage = bridgeQueue.dispatch
-
-const attachWebView = (webview: WebViewRef | null) => {
-  if (!webview) return
-  jotaiStore.set(webviewAtom, webview)
-  return () => {
-    // The next entry's WebView may have taken over already
-    if (jotaiStore.get(webviewAtom) !== webview) return
-    jotaiStore.set(webviewAtom, null)
-    bridgeQueue.reset()
-  }
 }
 
-const onLoadEnd = () => {
-  injectJavaScript(atEnd)
-}
+/** Each entry on Android has its own WebView, made again as the entry's view changes */
+export const createEntryWebViewBridge = (): PageBridge<WebViewRef> => createPageBridge(sendToPage)
 
 // The page loads from the app's files; any other page a link leads to opens outside the app
 const onShouldStartLoadWithRequest = ({ url }: WebViewNavigation) => {
@@ -72,9 +46,28 @@ export const NativeWebView: React.ComponentType<
     onContentHeightChange?: (e: { nativeEvent: { height: number } }) => void
     onSeekAudio?: (e: { time: number }) => void
     url?: string
+    /** Where the entry's messages for the page come from */
+    bridge?: PageBridge<WebViewRef>
   }
-> = ({ onContentHeightChange, onSeekAudio }) => {
+> = ({ onContentHeightChange, onSeekAudio, bridge }) => {
   const { openLightbox } = useLightboxControls()
+  // What the page reports concerns this WebView only
+  const webviewRef = useRef<WebViewRef | null>(null)
+  const attachWebView = useCallback(
+    (webview: WebViewRef | null) => {
+      if (!webview) return
+      webviewRef.current = webview
+      const detach = bridge?.attach(webview)
+      return () => {
+        detach?.()
+        webviewRef.current = null
+      }
+    },
+    [bridge],
+  )
+  const onLoadEnd = useCallback(() => {
+    webviewRef.current?.injectJavaScript(atEnd)
+  }, [])
 
   return (
     <WebView<WebViewProps>
@@ -109,7 +102,7 @@ export const NativeWebView: React.ComponentType<
             switch (parsed.type) {
               case "bridgeReady": {
                 assertBridgeVersion(parsed.payload?.version)
-                bridgeQueue.ready()
+                if (webviewRef.current) bridge?.ready(webviewRef.current)
                 return
               }
               case "setContentHeight": {
@@ -152,7 +145,7 @@ export const NativeWebView: React.ComponentType<
             console.warn("[webview] could not handle a message from the page", error)
           }
         },
-        [onContentHeightChange, onSeekAudio, openLightbox],
+        [bridge, onContentHeightChange, onSeekAudio, openLightbox],
       )}
     />
   )

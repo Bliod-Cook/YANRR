@@ -1,10 +1,8 @@
-import { dispatchToPage } from "./native-webview.android"
-
+// No `dispatch`: each entry sends to its own WebView, through the bridge `EntryContentWebView` holds
 export const SharedWebViewModule = {
   load: () => {
     console.warn("SharedWebViewModule.load is not implemented on Android")
   },
-  dispatch: dispatchToPage,
 }
 
 export const prepareEntryRenderWebView = () => {}

@@ -12,15 +12,18 @@ import { useUISettingKey } from "@/src/atoms/settings/ui"
 import { useScreenIsAppeared } from "@/src/lib/navigation/bottom-tab/hooks"
 import { serverEnv } from "@/src/lib/server-env"
 
+import type { PageBridge } from "./bridge-queue"
 import { prepareEntryRenderWebView } from "./index"
 import type { WebViewEntry } from "./webview-manager"
-import { WebViewManager } from "./webview-manager"
+import { createWebViewManager, WebViewManager } from "./webview-manager"
 
 interface UseWebViewEntryOptions {
   entryId: string
   noMedia?: boolean
   showReadability?: boolean
   showTranslation?: boolean
+  /** The entry's own WebView on Android; without it, the WebView iOS shares between entries */
+  bridge?: Pick<PageBridge<never>, "dispatch">
 }
 
 /**
@@ -53,7 +56,12 @@ export function useWebViewEntry({
   noMedia,
   showReadability,
   showTranslation,
+  bridge,
 }: UseWebViewEntryOptions) {
+  const manager = useMemo(
+    () => (bridge ? createWebViewManager(bridge.dispatch) : WebViewManager),
+    [bridge],
+  )
   const entry = useEntry(entryId, (state) => ({
     content: state.content,
     readabilityContent: state.readabilityContent,
@@ -87,19 +95,25 @@ export function useWebViewEntry({
 
   useEffect(() => {
     const fontScale = useSystemFontScaling ? PixelRatio.getFontScale() : customFontScale
-    WebViewManager.setRootFontSize(fontScale * 16)
-  }, [useSystemFontScaling, customFontScale])
+    manager.setRootFontSize(fontScale * 16)
+  }, [manager, useSystemFontScaling, customFontScale])
 
   // Handle content-specific font size
   useEffect(() => {
     if (useDifferentFontSizeForContent) {
-      WebViewManager.setRootFontSize(mobileContentFontSize)
+      manager.setRootFontSize(mobileContentFontSize)
     } else {
       // Reset to use the global font scaling
       const fontScale = useSystemFontScaling ? PixelRatio.getFontScale() : customFontScale
-      WebViewManager.setRootFontSize(fontScale * 16)
+      manager.setRootFontSize(fontScale * 16)
     }
-  }, [useDifferentFontSizeForContent, mobileContentFontSize, useSystemFontScaling, customFontScale])
+  }, [
+    manager,
+    useDifferentFontSizeForContent,
+    mobileContentFontSize,
+    useSystemFontScaling,
+    customFontScale,
+  ])
 
   const hasEntry = !!entry
   const entryContent = showReadability ? entry?.readabilityContent : entry?.content
@@ -115,48 +129,49 @@ export function useWebViewEntry({
 
   // Update WebView settings when dependencies change
   useEffect(() => {
-    WebViewManager.setNoMedia(!!noMedia)
-  }, [noMedia])
+    manager.setNoMedia(!!noMedia)
+  }, [manager, noMedia])
 
   useEffect(() => {
-    WebViewManager.setReaderRenderInlineStyle(readerRenderInlineStyle)
-  }, [readerRenderInlineStyle])
+    manager.setReaderRenderInlineStyle(readerRenderInlineStyle)
+  }, [manager, readerRenderInlineStyle])
 
   useEffect(() => {
-    WebViewManager.setCodeTheme(codeThemeLight, codeThemeDark)
-  }, [codeThemeLight, codeThemeDark])
+    manager.setCodeTheme(codeThemeLight, codeThemeDark)
+  }, [manager, codeThemeLight, codeThemeDark])
 
   useEffect(() => {
-    WebViewManager.setReaderStyle({
+    manager.setReaderStyle({
       fontFamily: readerFontFamily || "inherit",
       lineHeight: contentLineHeight,
       textColor: resolveReaderTextColor(readerTextColor),
     })
-  }, [readerFontFamily, contentLineHeight, readerTextColor])
+  }, [manager, readerFontFamily, contentLineHeight, readerTextColor])
 
   useEffect(() => {
-    WebViewManager.setSpotlights(spotlightRules)
-  }, [spotlightRules])
+    manager.setSpotlights(spotlightRules)
+  }, [manager, spotlightRules])
 
   const imageProxyMode = useGeneralSettingKey("imageProxyMode")
   const imageProxyFallback = useGeneralSettingKey("imageProxyFallback")
   const imageProxy = useImageProxy()
   // Before the entry, so that its images load from the right place at once
   useEffect(() => {
-    WebViewManager.setImageProxy({
+    manager.setImageProxy({
       mode: imageProxyMode,
       proxy: imageProxy,
       serverUrl: serverEnv.API_URL,
       fallback: imageProxyFallback,
     })
-  }, [imageProxyMode, imageProxy, imageProxyFallback])
+  }, [manager, imageProxyMode, imageProxy, imageProxyFallback])
 
   // A screen pushed over this one shows its own entry in the WebView, which iOS shares between
-  // screens, so the entry goes again once this screen shows again
+  // screens, so the entry goes again once this screen shows again. A WebView of its own needs not.
   const isScreenAppeared = useScreenIsAppeared()
+  const sendsEntry = !!bridge || isScreenAppeared
   useEffect(() => {
-    if (isScreenAppeared) WebViewManager.setEntry(entryInWebview)
-  }, [entryInWebview, isScreenAppeared])
+    if (sendsEntry) manager.setEntry(entryInWebview)
+  }, [manager, entryInWebview, sendsEntry])
 
   return { isLoading: !entryContent }
 }
