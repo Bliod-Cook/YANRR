@@ -13,7 +13,8 @@ export const MarkdownLink = ({ href, title, children }: LinkProps) => {
   const hasAudio = useAtomValue(entryAtom)?.attachments?.some((attachment) =>
     attachment.mime_type?.startsWith("audio/"),
   )
-  const time = hasAudio && typeof children === "string" ? timeStringToSeconds(children) : null
+  const time =
+    hasAudio && typeof children === "string" ? timeStringToSeconds(children.trim()) : null
 
   if (time !== null) {
     return (

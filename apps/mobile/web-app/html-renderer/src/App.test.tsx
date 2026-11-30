@@ -42,12 +42,22 @@ describe("links", () => {
     expect(article?.querySelector("button")).toBeNull()
   })
 
-  test("turns a timestamp into a seek button only in an entry with audio", () => {
-    const content = '<p><a href="https://example.com/t">12:30</a></p>'
+  test("turns a timestamp into a seek button only in an entry with audio", async () => {
+    const content = '<p><a href="https://example.com/t">\n  12:30\n</a></p>'
+    const seekAudio = vi.fn()
+    vi.stubGlobal("bridge", { seekAudio })
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true)
+    window.__FO_BRIDGE__.dispatch("setEntry", { attachments: audio, content })
+    const container = document.createElement("div")
+    const root = createRoot(container)
+    await act(async () => root.render(<App />))
+    const button = container.querySelector("article button")
 
-    expect(renderEntry({ attachments: audio, content })?.querySelector("button")?.textContent).toBe(
-      "12:30",
-    )
+    expect(button?.textContent).toBe("\n  12:30\n")
+    await act(async () => button?.dispatchEvent(new MouseEvent("click", { bubbles: true })))
+    expect(seekAudio).toHaveBeenCalledWith(750)
+    await act(async () => root.unmount())
+
     expect(renderEntry({ content })?.querySelector("button")).toBeNull()
   })
 
