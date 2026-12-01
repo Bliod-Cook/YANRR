@@ -43,3 +43,5 @@ apps/mobile/build-*.tar.gz
 server/target/
 server/config.toml
 server/data/
+
+output/
