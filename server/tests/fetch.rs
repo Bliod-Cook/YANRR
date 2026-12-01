@@ -1,6 +1,10 @@
 mod common;
 
-use std::time::Duration;
+use std::{
+    io,
+    sync::{Arc, Mutex},
+    time::Duration,
+};
 
 use chrono::TimeDelta;
 use common::{
@@ -12,6 +16,7 @@ use sea_orm::{
     Statement,
 };
 use serde_json::{Value, json};
+use tracing::subscriber::DefaultGuard;
 use yanrr::{
     entity::{blocked_entry, entry, feed, subscription, sync_action, unread},
     fetch::{
@@ -241,6 +246,64 @@ async fn failures_say_what_went_wrong() {
         failure("rsshub://missing".into()).await,
         "HTTP 404 Not Found"
     );
+}
+
+/// What is logged on the thread that called [`Logs::capture`] while its guard lives.
+#[derive(Clone, Default)]
+struct Logs(Arc<Mutex<Vec<u8>>>);
+
+impl Logs {
+    fn capture(&self) -> DefaultGuard {
+        let logs = self.clone();
+        let subscriber = tracing_subscriber::fmt()
+            .with_writer(move || logs.clone())
+            .with_ansi(false)
+            .finish();
+        tracing::subscriber::set_default(subscriber)
+    }
+
+    fn text(&self) -> String {
+        String::from_utf8(self.0.lock().unwrap().clone()).unwrap()
+    }
+}
+
+impl io::Write for Logs {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        self.0.lock().unwrap().extend_from_slice(buf);
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+#[tokio::test]
+async fn failed_fetches_log_what_the_server_answered() {
+    let (app, fixtures) = (TestApp::spawn().await, Fixtures::spawn().await);
+    fixtures.set("/live", Reply::Body(RSS2.into()));
+    let feed = fetch::add_feed(&app.state, &fixtures.url("/live?token=secret"))
+        .await
+        .unwrap();
+    let logs = Logs::default();
+    let _capture = logs.capture();
+
+    let page = "<html>\n  <h1>Down for maintenance</h1>\n</html>";
+    fixtures.set("/live", Reply::Failed(503, page));
+    let _ = fetch::refresh_feed(&app.state, feed.id).await;
+
+    let logged = logs.text();
+    let fields = [
+        r#"host="127.0.0.1""#,
+        r#"error="HTTP 503 Service Unavailable""#,
+        r#"content_type="text/plain; charset=utf-8""#,
+        r#"body="<html> <h1>Down for maintenance</h1> </html>""#,
+    ];
+    for field in fields {
+        assert!(logged.contains(field), "{field} in {logged}");
+    }
+    // The rest of the address may hold credentials.
+    assert!(!logged.contains("secret"), "{logged}");
 }
 
 #[tokio::test]

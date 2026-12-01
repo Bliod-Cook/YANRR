@@ -176,9 +176,9 @@ async fn freshen(state: &AppState, feed: feed::Model) -> Result<feed::Model, Fet
     if followers > 0 {
         return Ok(feed);
     }
-    // A failure is recorded on the feed; what was stored before is still worth showing.
-    if let Err(err) = refresh_feed(state, feed.id).await {
-        tracing::warn!(feed = feed.id, "refresh failed: {err:?}");
+    // A failure is recorded on the feed and logged; what was stored before is still worth showing.
+    if let Err(FetchError::Db(err)) = refresh_feed(state, feed.id).await {
+        tracing::warn!(feed = feed.id, "refresh failed: {err}");
     }
     Ok(feed::Entity::find_by_id(feed.id)
         .one(&state.db)
@@ -216,9 +216,21 @@ pub async fn refresh_feed(state: &AppState, feed_id: i64) -> Result<(), FetchErr
         etag: feed.etag_header.clone(),
         last_modified: feed.last_modified_header.clone(),
     };
+    // Logs name the host alone: the rest of the address may hold credentials.
+    let url = Url::parse(&feed.url).ok();
+    let host = url.as_ref().and_then(Url::host_str);
     let (result, wait) = match fetch(state, &feed.url, &validators).await {
         Ok(fetched) => (refresh(state, &feed, fetched).await, None),
         Err(failure) => {
+            tracing::warn!(
+                feed = feed.id,
+                host,
+                error = failure.message,
+                server = failure.server,
+                content_type = failure.content_type,
+                body = failure.excerpt(),
+                "fetching failed"
+            );
             let wait = match failure.status {
                 Some(StatusCode::GONE) => Some(scheduler::MAX_BACKOFF),
                 _ => failure.retry_after,
@@ -228,7 +240,11 @@ pub async fn refresh_feed(state: &AppState, feed_id: i64) -> Result<(), FetchErr
     };
     let message = match &result {
         Ok(()) => None,
-        Err(FetchError::Fetch(message) | FetchError::Parse(message)) => Some(message.clone()),
+        Err(FetchError::Fetch(message)) => Some(message.clone()),
+        Err(FetchError::Parse(message)) => {
+            tracing::warn!(feed = feed.id, host, error = message, "parsing failed");
+            Some(message.clone())
+        }
         Err(FetchError::Db(err)) => {
             tracing::error!(feed = feed.id, "storing failed: {err}");
             Some("Storing the feed failed".into())

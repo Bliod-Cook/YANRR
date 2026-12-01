@@ -10,6 +10,8 @@ use reqwest::{
 pub(crate) const MAX_REDIRECTS: usize = 5;
 /// How much of the body of a failed answer is kept: plenty for an explanation.
 const FAILURE_BODY_MAX: usize = 16 << 10;
+/// How much of the body of a failed answer is logged.
+const EXCERPT_MAX: usize = 1 << 10;
 /// Set to `challenge` on Cloudflare's bot checks.
 const CF_MITIGATED: HeaderName = HeaderName::from_static("cf-mitigated");
 /// Large podcast feeds and the RSSHub catalog stay well below its body size.
@@ -52,6 +54,20 @@ pub(crate) struct Failure {
     /// The start of the body of the answer, which may explain the failure. Feeds may point at private servers, so
     /// only explanations from trusted ones reach clients.
     pub body: Vec<u8>,
+    /// The `Server` header of the answer, which may name the CDN or firewall that refused; for logs.
+    pub server: Option<String>,
+    /// The `Content-Type` header of the answer; for logs.
+    pub content_type: Option<String>,
+}
+
+impl Failure {
+    /// The start of the body on one line, for logs.
+    pub fn excerpt(&self) -> Option<String> {
+        let start = &self.body[..self.body.len().min(EXCERPT_MAX)];
+        let text = String::from_utf8_lossy(start);
+        let line = text.split_whitespace().collect::<Vec<_>>().join(" ");
+        (!line.is_empty()).then_some(line)
+    }
 }
 
 impl From<String> for Failure {
@@ -151,11 +167,14 @@ async fn follow(
                 message += ": blocked by Cloudflare's bot check";
             }
             let retry_after = value(header::RETRY_AFTER).and_then(|value| retry_after(&value));
+            let (server, content_type) = (value(header::SERVER), value(header::CONTENT_TYPE));
             return Err(Failure {
                 message,
                 status: Some(status),
                 retry_after,
                 body: start_of(response).await,
+                server,
+                content_type,
             });
         }
         let validators = Validators {

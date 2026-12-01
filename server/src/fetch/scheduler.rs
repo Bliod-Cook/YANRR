@@ -8,7 +8,7 @@ use reqwest::Url;
 use sea_orm::{DatabaseConnection, DbBackend, DbErr, FromQueryResult, Statement};
 use tokio::sync::Semaphore;
 
-use super::{refresh_feed, source_url};
+use super::{FetchError, refresh_feed, source_url};
 use crate::AppState;
 
 const TICK: Duration = Duration::from_secs(60);
@@ -91,8 +91,9 @@ impl Scheduler {
                     .acquire_owned()
                     .await
                     .expect("semaphore is never closed");
-                if let Err(err) = refresh_feed(&state, feed.id).await {
-                    tracing::warn!(feed = feed.id, "refresh failed: {err:?}");
+                // Failures to fetch or parse are logged where they are recorded.
+                if let Err(FetchError::Db(err)) = refresh_feed(&state, feed.id).await {
+                    tracing::warn!(feed = feed.id, "refresh failed: {err}");
                 }
                 queued
                     .lock()
