@@ -290,25 +290,24 @@ const ImageProxySelector = () => {
   const imageProxyMode = useGeneralSettingKey("imageProxyMode")
 
   return (
-    <>
-      <div className="mt-4 flex items-center justify-between">
-        <span className="shrink-0 text-sm font-medium">{t("general.image_proxy.label")}</span>
-        <ResponsiveSelect
-          size="sm"
-          triggerClassName="w-48"
-          value={imageProxyMode}
-          onValueChange={(value) => {
-            setGeneralSetting("imageProxyMode", value as GeneralSettings["imageProxyMode"])
-          }}
-          items={[
-            { label: t("general.image_proxy.off"), value: "off" },
-            { label: t("general.image_proxy.hotlink"), value: "hotlink" },
-            { label: t("general.image_proxy.all"), value: "all" },
-          ]}
-        />
-      </div>
-      <SettingDescription>{t("general.image_proxy.description")}</SettingDescription>
-    </>
+    <div className="mt-4 grid grid-cols-[minmax(0,1fr)_min(12rem,50%)] items-center gap-x-4 gap-y-1">
+      <span className="text-sm font-medium">{t("general.image_proxy.label")}</span>
+      <ResponsiveSelect
+        size="sm"
+        value={imageProxyMode}
+        onValueChange={(value) => {
+          setGeneralSetting("imageProxyMode", value as GeneralSettings["imageProxyMode"])
+        }}
+        items={[
+          { label: t("general.image_proxy.off"), value: "off" },
+          { label: t("general.image_proxy.hotlink"), value: "hotlink" },
+          { label: t("general.image_proxy.all"), value: "all" },
+        ]}
+      />
+      <SettingDescription className="col-start-1 w-full wrap-anywhere">
+        {t("general.image_proxy.description")}
+      </SettingDescription>
+    </div>
   )
 }
 
@@ -366,11 +365,11 @@ const NettingSetting = () => {
   }
 
   return (
-    <SettingItemGroup>
+    <div className="grid grid-cols-[minmax(0,1fr)_43%] items-center gap-x-4 gap-y-1">
       <SettingInput
         type="text"
         label={t("general.proxy.label")}
-        className="grid grid-cols-[minmax(0,1fr)_43%] gap-4"
+        className="contents"
         value={draft ?? proxyConfig}
         onChange={(event) => {
           setDraft(event.target.value)
@@ -381,11 +380,11 @@ const NettingSetting = () => {
           if (event.key === "Enter") event.currentTarget.blur()
         }}
       />
-      {isInvalid && (
-        <SettingDescription className="text-red">{t("general.proxy.invalid")}</SettingDescription>
-      )}
-      <SettingDescription>{t("general.proxy.description")}</SettingDescription>
-    </SettingItemGroup>
+      <SettingDescription className="col-start-1 w-full wrap-anywhere">
+        {isInvalid && <span className="block text-red">{t("general.proxy.invalid")}</span>}
+        {t("general.proxy.description")}
+      </SettingDescription>
+    </div>
   )
 }
 
