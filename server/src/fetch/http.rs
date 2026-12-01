@@ -1,9 +1,17 @@
 use std::{error::Error, time::Duration};
 
 use chrono::{DateTime, Utc};
-use reqwest::{Client, Response, StatusCode, Url, header, redirect};
+use reqwest::{
+    Client, Response, StatusCode, Url,
+    header::{self, HeaderName},
+    redirect,
+};
 
 pub(crate) const MAX_REDIRECTS: usize = 5;
+/// How much of the body of a failed answer is kept: plenty for an explanation.
+const FAILURE_BODY_MAX: usize = 16 << 10;
+/// Set to `challenge` on Cloudflare's bot checks.
+const CF_MITIGATED: HeaderName = HeaderName::from_static("cf-mitigated");
 /// Large podcast feeds and the RSSHub catalog stay well below its body size.
 pub(crate) const LIMITS: Limits = Limits {
     timeout: Duration::from_secs(60),
@@ -34,20 +42,23 @@ pub struct Fetched {
 }
 
 /// Why a GET failed.
+#[derive(Default)]
 pub(crate) struct Failure {
     pub message: String,
     /// The status of the answer, when the server gave one.
     pub status: Option<StatusCode>,
     /// How long the server asked to be left alone with `Retry-After`.
     pub retry_after: Option<Duration>,
+    /// The start of the body of the answer, which may explain the failure. Feeds may point at private servers, so
+    /// only explanations from trusted ones reach clients.
+    pub body: Vec<u8>,
 }
 
 impl From<String> for Failure {
     fn from(message: String) -> Self {
         Self {
             message,
-            status: None,
-            retry_after: None,
+            ..Default::default()
         }
     }
 }
@@ -132,10 +143,19 @@ async fn follow(
             continue;
         }
         if !status.is_success() {
+            let mut message = match status.canonical_reason() {
+                Some(reason) => format!("HTTP {} {reason}", status.as_u16()),
+                None => format!("HTTP {}", status.as_u16()),
+            };
+            if value(CF_MITIGATED).as_deref() == Some("challenge") {
+                message += ": blocked by Cloudflare's bot check";
+            }
+            let retry_after = value(header::RETRY_AFTER).and_then(|value| retry_after(&value));
             return Err(Failure {
-                message: format!("HTTP {}", status.as_u16()),
+                message,
                 status: Some(status),
-                retry_after: value(header::RETRY_AFTER).and_then(|value| retry_after(&value)),
+                retry_after,
+                body: start_of(response).await,
             });
         }
         let validators = Validators {
@@ -160,6 +180,18 @@ async fn follow(
         }));
     }
     Err("Too many redirects".into())
+}
+
+/// The first [`FAILURE_BODY_MAX`] bytes of the body of a failed answer, or as many as arrive.
+async fn start_of(mut response: Response) -> Vec<u8> {
+    let mut body = Vec::new();
+    while body.len() < FAILURE_BODY_MAX
+        && let Ok(Some(chunk)) = response.chunk().await
+    {
+        body.extend_from_slice(&chunk);
+    }
+    body.truncate(FAILURE_BODY_MAX);
+    body
 }
 
 /// A `Retry-After` value, in seconds or an HTTP date.
@@ -376,7 +408,7 @@ mod tests {
         };
 
         let limited = failure("/seconds").await;
-        assert_eq!(limited.message, "HTTP 429");
+        assert_eq!(limited.message, "HTTP 429 Too Many Requests");
         assert_eq!(limited.status, Some(StatusCode::TOO_MANY_REQUESTS));
         assert_eq!(limited.retry_after, Some(Duration::from_secs(120)));
         let unavailable = failure("/date").await.retry_after.unwrap();

@@ -5,10 +5,11 @@ pub mod parse;
 pub mod readability;
 pub mod scheduler;
 
-use std::collections::HashSet;
+use std::{collections::HashSet, sync::LazyLock};
 
 use chrono::{DateTime, SubsecRound, TimeDelta, Utc};
 use futures::{StreamExt, stream};
+use regex::{Captures, Regex};
 use reqwest::{StatusCode, Url};
 use sea_orm::{
     ActiveModelTrait,
@@ -44,6 +45,9 @@ pub use self::http::client as http_client;
 const INSERT_CHUNK: usize = 500;
 /// How many feeds a page links to are fetched at once.
 const DISCOVER_CONCURRENCY: usize = 4;
+
+/// A URL in text, up to the space, quote or bracket it ends at.
+static URL: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"https?://[^\s"'<>]+"#).unwrap());
 
 #[derive(Debug)]
 pub enum FetchError {
@@ -351,7 +355,15 @@ async fn fetch(
     validators: &Validators,
 ) -> Result<Option<Fetched>, Failure> {
     let source = source_url(&state.config.rsshub.url, url);
-    http::get_within(&state.http, &source, validators, &http::LIMITS).await
+    let fetched = http::get_within(&state.http, &source, validators, &http::LIMITS).await;
+    fetched.map_err(|mut failure| {
+        if url.starts_with("rsshub://")
+            && let Some(explained) = rsshub_explanation(&failure.body)
+        {
+            failure.message = explained;
+        }
+        failure
+    })
 }
 
 /// Parses what was fetched for the feed at `url`.
@@ -361,12 +373,20 @@ async fn parsed(url: &str, fetched: Fetched) -> Result<Update, FetchError> {
         validators,
         url: source,
         permanent,
-        ..
+        content_type,
     } = fetched;
+    let page = content_type
+        .as_deref()
+        .and_then(|value| value.split(';').next())
+        .is_some_and(|mime| mime.trim().eq_ignore_ascii_case("text/html"));
     let base = source.clone();
     let feed = blocking(move || parse::parse(&body, &base))
         .await
         .and_then(|parsed| parsed)
+        .map_err(|err| match page {
+            true => "Not a feed: got an HTML page".into(),
+            false => err,
+        })
         .map_err(FetchError::Parse)?;
     let moved_to = (permanent && !url.starts_with("rsshub://")).then_some(source);
     Ok(Update {
@@ -396,6 +416,20 @@ fn source_url(instance: &str, url: &str) -> String {
         "{}/{route}{separator}format=json",
         instance.trim_end_matches('/')
     )
+}
+
+/// How the configured RSSHub instance explains a failure, in the `{"error": {"message": …}}` it answers JSON requests
+/// with. URLs in it keep only their origin: older versions quote the URL of the upstream request that failed, whose
+/// path or query may hold the instance's keys.
+fn rsshub_explanation(body: &[u8]) -> Option<String> {
+    let answer: serde_json::Value = serde_json::from_slice(body).ok()?;
+    let message = answer.pointer("/error/message")?.as_str()?.trim();
+    let message = URL.replace_all(message, |url: &Captures| {
+        let url = Url::parse(&url[0]);
+        url.map(|url| url.origin().ascii_serialization())
+            .unwrap_or_default()
+    });
+    (!message.is_empty()).then(|| format!("RSSHub: {message}"))
 }
 
 /// A successful check: clears the last error.

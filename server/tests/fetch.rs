@@ -138,14 +138,20 @@ async fn fetch_error_is_recorded_then_cleared() {
     let result = fetch::refresh_feed(&app.state, feed.id).await;
     assert!(matches!(result, Err(FetchError::Fetch(_))));
     let failed = reload(&app, feed.id).await;
-    assert_eq!(failed.error_message.as_deref(), Some("HTTP 503"));
+    assert_eq!(
+        failed.error_message.as_deref(),
+        Some("HTTP 503 Service Unavailable")
+    );
     assert!(failed.error_at.is_some());
 
     // `errorAt` marks when the failures began: clients only flag a feed failing for a day.
     fixtures.set("/live", Reply::Status(500));
     let _ = fetch::refresh_feed(&app.state, feed.id).await;
     let still_failing = reload(&app, feed.id).await;
-    assert_eq!(still_failing.error_message.as_deref(), Some("HTTP 500"));
+    assert_eq!(
+        still_failing.error_message.as_deref(),
+        Some("HTTP 500 Internal Server Error")
+    );
     assert_eq!(still_failing.error_at, failed.error_at);
 
     fixtures.set("/live", Reply::Body(RSS2.into()));
@@ -186,6 +192,55 @@ async fn servers_asking_to_wait_are_left_alone() {
     let limited = Reply::Headers(429, &[("retry-after", "7200")]);
     assert_eq!(waited(limited).await, TimeDelta::hours(2));
     assert_eq!(waited(Reply::Status(410)).await, TimeDelta::days(1));
+}
+
+#[tokio::test]
+async fn failures_say_what_went_wrong() {
+    let fixtures = Fixtures::spawn().await;
+    let instance = fixtures.url("/hub");
+    let app = TestApp::spawn_with(|config| config.rsshub.url = instance).await;
+    let failure = async |url: String| match fetch::add_feed(&app.state, &url).await {
+        Err(FetchError::Fetch(message) | FetchError::Parse(message)) => message,
+        other => panic!("{url}: {other:?}"),
+    };
+
+    fixtures.set(
+        "/guarded",
+        Reply::Headers(403, &[("cf-mitigated", "challenge")]),
+    );
+    assert_eq!(
+        failure(fixtures.url("/guarded")).await,
+        "HTTP 403 Forbidden: blocked by Cloudflare's bot check"
+    );
+    let page = b"<!doctype html><title>Sign in</title>".to_vec();
+    fixtures.set("/page", Reply::Bytes(page, "text/html; charset=utf-8"));
+    assert_eq!(
+        failure(fixtures.url("/page")).await,
+        "Not a feed: got an HTML page"
+    );
+
+    // RSSHub's explanation keeps only the origin of URLs it quotes, whose path or query may hold its keys. Other
+    // servers may be private ones, whose answers stay unseen.
+    let explained = r#"{"error":{"message":"[GET] \"https://api.example.com/v1/items?key=secret\": 403 Forbidden"}}"#;
+    fixtures.set("/hub/upstream/down", Reply::Failed(503, explained));
+    assert_eq!(
+        failure("rsshub://upstream/down".into()).await,
+        r#"RSSHub: [GET] "https://api.example.com": 403 Forbidden"#
+    );
+    fixtures.set("/elsewhere", Reply::Failed(503, explained));
+    assert_eq!(
+        failure(fixtures.url("/elsewhere")).await,
+        "HTTP 503 Service Unavailable"
+    );
+    // A missing route comes with an empty explanation.
+    fixtures.set(
+        "/hub/missing",
+        Reply::Failed(404, r#"{"error":{"message":""}}"#),
+    );
+    assert_eq!(
+        failure("rsshub://missing".into()).await,
+        "HTTP 404 Not Found"
+    );
 }
 
 #[tokio::test]

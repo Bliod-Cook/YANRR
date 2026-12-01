@@ -252,6 +252,8 @@ pub enum Reply {
     Headers(u16, &'static [(&'static str, &'static str)]),
     /// A body of raw bytes with this `Content-Type`.
     Bytes(Vec<u8>, &'static str),
+    /// A failure with this status and body.
+    Failed(u16, &'static str),
 }
 
 #[derive(Clone)]
@@ -361,6 +363,9 @@ async fn replied(
         Reply::Status(status) => StatusCode::from_u16(status).unwrap().into_response(),
         Reply::Bytes(body, content_type) => {
             ([(header::CONTENT_TYPE, content_type)], body).into_response()
+        }
+        Reply::Failed(status, body) => {
+            (StatusCode::from_u16(status).unwrap(), body).into_response()
         }
         Reply::Hang => std::future::pending().await,
         Reply::MovedTo(path) => {
