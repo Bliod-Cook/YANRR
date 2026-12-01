@@ -66,13 +66,19 @@ export interface ServerConfigs {
 }
 
 /** What an MCP token lets an agent read */
-export type McpScope = "feeds:read" | "entries:read" | "history:read"
+export type McpScope = "feeds:read" | "entries:read" | "inboxes:read" | "history:read"
+
+/** What an MCP token lets an agent do, which needs at least one scope or inbox */
+export interface McpPermissions {
+  scopes: McpScope[]
+  /** Handles of the inboxes it may add entries to */
+  inboxes: string[]
+}
 
 /** An MCP token, as its owner sees it after it was issued */
-export interface McpToken {
+export interface McpToken extends McpPermissions {
   id: string
   name: string
-  scopes: McpScope[]
   createdAt: string
   lastUsedAt: string | null
 }
@@ -99,11 +105,14 @@ const ownRoutesOf = (client: FollowClient) => ({
   mcpTokens: {
     list: () => client.request<StructuredSuccessResponse<McpToken[]>>("/mcp/tokens"),
     /** Answers the token itself, which is shown this once */
-    create: (body: { name: string; scopes: McpScope[] }) =>
+    create: (body: { name: string } & McpPermissions) =>
       client.request<StructuredSuccessResponse<McpToken & { token: string }>>("/mcp/tokens", {
         method: "POST",
         body,
       }),
+    /** Replaces what the token may do */
+    update: (body: { id: string } & McpPermissions) =>
+      client.request<Done>("/mcp/tokens", { method: "PUT", body }),
     delete: (body: { id: string }) =>
       client.request<Done>("/mcp/tokens", { method: "DELETE", body }),
   },

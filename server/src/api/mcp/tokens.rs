@@ -1,9 +1,14 @@
-//! The bearer tokens of the MCP server, which users issue and revoke.
+//! The bearer tokens of the MCP server, which users issue, change and revoke.
+
+use std::collections::HashMap;
 
 use axum::{Json, extract::State};
 use chrono::{TimeDelta, Utc};
 use sea_orm::{
-    ActiveValue::Set, ColumnTrait, DatabaseConnection, DbErr, EntityTrait, QueryFilter, QueryOrder,
+    ActiveModelTrait,
+    ActiveValue::{Set, Unchanged},
+    ColumnTrait, ConnectionTrait, DatabaseConnection, DbErr, EntityTrait, PaginatorTrait,
+    QueryFilter, QueryOrder, TransactionTrait,
     sea_query::Expr,
 };
 use serde::{Deserialize, Serialize};
@@ -12,29 +17,38 @@ use sha2::{Digest, Sha256};
 
 use super::{
     super::{
-        error::{ApiError, ApiJson, ApiResult},
+        error::{ApiError, ApiJson, ApiResult, ExceptionCode},
         response::{done, ok},
         session::AuthUser,
     },
     enabled,
 };
-use crate::{AppState, entity::mcp_token, id, time::iso};
+use crate::{
+    AppState,
+    entity::{inbox, mcp_token, mcp_token_inbox},
+    id,
+    time::iso,
+};
 
 /// What a token lets an agent read.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Scope {
     Feeds,
+    /// Entries of the feeds the user follows or starred.
     Entries,
+    /// Entries of all the user's inboxes.
+    Inboxes,
     History,
 }
 
 impl Scope {
-    const ALL: [Self; 3] = [Self::Feeds, Self::Entries, Self::History];
+    const ALL: [Self; 4] = [Self::Feeds, Self::Entries, Self::Inboxes, Self::History];
 
     pub fn name(self) -> &'static str {
         match self {
             Self::Feeds => "feeds:read",
             Self::Entries => "entries:read",
+            Self::Inboxes => "inboxes:read",
             Self::History => "history:read",
         }
     }
@@ -48,7 +62,11 @@ impl Scope {
 #[derive(Clone, Debug)]
 pub struct Principal {
     pub user_id: String,
+    /// The token's name, which the entries it adds carry as their author.
+    pub name: String,
     pub scopes: Vec<Scope>,
+    /// The handles of the inboxes it may add entries to, in order.
+    pub inboxes: Vec<String>,
 }
 
 /// How stale a token's last use may be before a request notes it again.
@@ -63,6 +81,26 @@ fn generate() -> String {
     let bytes: [u8; 32] = rand::random();
     let hex: String = bytes.iter().map(|byte| format!("{byte:02x}")).collect();
     format!("yanrr_{hex}")
+}
+
+/// The handles of the inboxes each of the tokens `ids` may add entries to, in order.
+async fn granted(
+    db: &impl ConnectionTrait,
+    ids: impl IntoIterator<Item = i64>,
+) -> Result<HashMap<i64, Vec<String>>, DbErr> {
+    let rows = mcp_token_inbox::Entity::find()
+        .filter(mcp_token_inbox::Column::TokenId.is_in(ids))
+        .order_by_asc(mcp_token_inbox::Column::InboxHandle)
+        .all(db)
+        .await?;
+    let mut granted: HashMap<i64, Vec<String>> = HashMap::new();
+    for row in rows {
+        granted
+            .entry(row.token_id)
+            .or_default()
+            .push(row.inbox_handle);
+    }
+    Ok(granted)
 }
 
 /// Who `token` acts for, noting that it was used; `None` when it was never issued or is revoked.
@@ -89,9 +127,12 @@ pub(super) async fn principal(
             .await?;
     }
     let scopes = row.scopes.iter().filter_map(|name| Scope::parse(name));
+    let inboxes = granted(db, [row.id]).await?.remove(&row.id);
     Ok(Some(Principal {
         user_id: row.user_id,
+        name: row.name,
         scopes: scopes.collect(),
+        inboxes: inboxes.unwrap_or_default(),
     }))
 }
 
@@ -102,16 +143,18 @@ struct Issued {
     id: String,
     name: String,
     scopes: Vec<String>,
+    inboxes: Vec<String>,
     created_at: String,
     last_used_at: Option<String>,
 }
 
-impl From<mcp_token::Model> for Issued {
-    fn from(row: mcp_token::Model) -> Self {
+impl Issued {
+    fn new(row: mcp_token::Model, inboxes: Vec<String>) -> Self {
         Self {
             id: row.id.to_string(),
             name: row.name,
             scopes: row.scopes,
+            inboxes,
             created_at: iso(row.created_at),
             last_used_at: row.last_used_at.map(iso),
         }
@@ -126,13 +169,82 @@ pub async fn list(State(state): State<AppState>, user: AuthUser) -> ApiResult<Js
         .order_by_asc(mcp_token::Column::CreatedAt)
         .all(&state.db)
         .await?;
-    Ok(ok(rows.into_iter().map(Issued::from).collect::<Vec<_>>()))
+    let mut granted = granted(&state.db, rows.iter().map(|row| row.id)).await?;
+    let issued: Vec<_> = rows
+        .into_iter()
+        .map(|row| {
+            let inboxes = granted.remove(&row.id).unwrap_or_default();
+            Issued::new(row, inboxes)
+        })
+        .collect();
+    Ok(ok(issued))
+}
+
+/// What a token may do, as its owner asks for it.
+#[derive(Deserialize)]
+pub struct Permissions {
+    scopes: Vec<String>,
+    /// Handles of the owner's inboxes it may add entries to.
+    #[serde(default)]
+    inboxes: Vec<String>,
+}
+
+impl Permissions {
+    /// The scope names and inbox handles asked for, sorted and without repeats, once checked: the scopes exist, the
+    /// inboxes are `user_id`'s, and there is at least one of either.
+    async fn check(
+        self,
+        db: &impl ConnectionTrait,
+        user_id: &str,
+    ) -> ApiResult<(Vec<String>, Vec<String>)> {
+        let mut scopes = self
+            .scopes
+            .iter()
+            .map(|name| {
+                Scope::parse(name)
+                    .ok_or_else(|| ApiError::validation(format!("Unknown scope {name}")))
+            })
+            .collect::<ApiResult<Vec<_>>>()?;
+        scopes.sort();
+        scopes.dedup();
+        let mut inboxes = self.inboxes;
+        inboxes.sort();
+        inboxes.dedup();
+        if scopes.is_empty() && inboxes.is_empty() {
+            return Err(ApiError::validation(
+                "A token needs a scope or an inbox".into(),
+            ));
+        }
+        let owned = inbox::Entity::find()
+            .filter(inbox::Column::UserId.eq(user_id))
+            .filter(inbox::Column::Handle.is_in(inboxes.clone()))
+            .count(db)
+            .await?;
+        if owned != inboxes.len() as u64 {
+            return Err(ApiError::validation("Unknown inbox".into()));
+        }
+        let scopes = scopes.iter().map(|scope| scope.name().into()).collect();
+        Ok((scopes, inboxes))
+    }
+}
+
+/// Lets token `id` add entries to `inboxes` as well.
+async fn grant(db: &impl ConnectionTrait, id: i64, inboxes: &[String]) -> Result<(), DbErr> {
+    let rows = inboxes.iter().map(|handle| mcp_token_inbox::ActiveModel {
+        token_id: Set(id),
+        inbox_handle: Set(handle.clone()),
+    });
+    mcp_token_inbox::Entity::insert_many(rows)
+        .exec_without_returning(db)
+        .await?;
+    Ok(())
 }
 
 #[derive(Deserialize)]
 pub struct CreateBody {
     name: String,
-    scopes: Vec<String>,
+    #[serde(flatten)]
+    permissions: Permissions,
 }
 
 /// `POST /mcp/tokens`: answers the token itself, which is shown this once.
@@ -146,34 +258,65 @@ pub async fn create(
     if name.is_empty() {
         return Err(ApiError::validation("A token needs a name".into()));
     }
-    let mut scopes = body
-        .scopes
-        .iter()
-        .map(|name| {
-            Scope::parse(name).ok_or_else(|| ApiError::validation(format!("Unknown scope {name}")))
-        })
-        .collect::<ApiResult<Vec<_>>>()?;
-    scopes.sort();
-    scopes.dedup();
-    if scopes.is_empty() {
-        return Err(ApiError::validation("A token needs a scope".into()));
-    }
+    let txn = state.db.begin().await?;
+    let (scopes, inboxes) = body.permissions.check(&txn, &user.id).await?;
     let token = generate();
     let row = mcp_token::ActiveModel {
         id: Set(id::next_id()),
         user_id: Set(user.id),
         name: Set(name.into()),
         token_hash: Set(hash(&token)),
-        scopes: Set(scopes.iter().map(|scope| scope.name().into()).collect()),
+        scopes: Set(scopes),
         created_at: Set(Utc::now()),
         last_used_at: Set(None),
     };
     let row = mcp_token::Entity::insert(row)
-        .exec_with_returning(&state.db)
+        .exec_with_returning(&txn)
         .await?;
-    let mut issued = json!(Issued::from(row));
+    grant(&txn, row.id, &inboxes).await?;
+    txn.commit().await?;
+    let mut issued = json!(Issued::new(row, inboxes));
     issued["token"] = token.into();
     Ok(ok(issued))
+}
+
+#[derive(Deserialize)]
+pub struct UpdateBody {
+    id: String,
+    #[serde(flatten)]
+    permissions: Permissions,
+}
+
+/// `PUT /mcp/tokens`: replaces what one of the user's tokens may do.
+pub async fn update(
+    State(state): State<AppState>,
+    user: AuthUser,
+    ApiJson(body): ApiJson<UpdateBody>,
+) -> ApiResult<Json<Value>> {
+    enabled(&state)?;
+    let not_found = || ApiError::new(ExceptionCode::NotFound, "Token not found");
+    let id = id::parse(&body.id).ok_or_else(not_found)?;
+    let txn = state.db.begin().await?;
+    mcp_token::Entity::find_by_id(id)
+        .filter(mcp_token::Column::UserId.eq(&user.id))
+        .one(&txn)
+        .await?
+        .ok_or_else(not_found)?;
+    let (scopes, inboxes) = body.permissions.check(&txn, &user.id).await?;
+    mcp_token::ActiveModel {
+        id: Unchanged(id),
+        scopes: Set(scopes),
+        ..Default::default()
+    }
+    .update(&txn)
+    .await?;
+    mcp_token_inbox::Entity::delete_many()
+        .filter(mcp_token_inbox::Column::TokenId.eq(id))
+        .exec(&txn)
+        .await?;
+    grant(&txn, id, &inboxes).await?;
+    txn.commit().await?;
+    Ok(done())
 }
 
 #[derive(Deserialize)]

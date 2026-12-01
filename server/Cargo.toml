@@ -24,6 +24,7 @@ jsonwebtoken = { version = "11", default-features = false, features = ["rust_cry
 log = "0.4"
 # Only enables vendored OpenSSL for better-auth-api, which depends on it directly.
 openssl = { version = "0.10", features = ["vendored"] }
+pulldown-cmark = { version = "0.13", default-features = false, features = ["html"] }
 quick-xml = "0.42"
 rand = "0.9"
 rayon = "1"

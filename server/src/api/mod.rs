@@ -92,6 +92,7 @@ pub fn router(auth: Arc<Auth>) -> Router<AppState> {
             "/mcp/tokens",
             get(mcp::tokens::list)
                 .post(mcp::tokens::create)
+                .put(mcp::tokens::update)
                 .delete(mcp::tokens::delete),
         )
         .route(

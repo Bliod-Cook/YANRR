@@ -7,6 +7,7 @@ pub mod feed;
 pub mod inbox;
 pub mod inbox_entry;
 pub mod mcp_token;
+pub mod mcp_token_inbox;
 pub mod messaging_token;
 pub mod setting;
 pub mod subscription;

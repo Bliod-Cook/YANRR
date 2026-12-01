@@ -1,12 +1,15 @@
 mod common;
 
-use common::{Fixtures, PASSWORD, Reply, TestApp, assert_error, json, json_feed, subscribe};
+use common::{
+    Fixtures, PASSWORD, Reply, TestApp, assert_error, create_inbox, deliver, json, json_feed,
+    subscribe,
+};
 use reqwest::{Response, header};
 use sea_orm::{ConnectionTrait, DbBackend, Statement};
 use serde_json::{Value, json};
 use yanrr::{fetch, search};
 
-const ALL_SCOPES: [&str; 3] = ["feeds:read", "entries:read", "history:read"];
+const ALL_SCOPES: [&str; 4] = ["feeds:read", "entries:read", "inboxes:read", "history:read"];
 
 async fn enabled() -> TestApp {
     TestApp::spawn_with(|config| config.mcp.enabled = true).await
@@ -14,9 +17,26 @@ async fn enabled() -> TestApp {
 
 /// Issues a token with `scopes` to the signed-in user.
 async fn issue(app: &TestApp, scopes: &[&str]) -> String {
-    let body = json!({ "name": "Agent", "scopes": scopes });
-    let issued = json(app.post("/api/mcp/tokens", body).await).await;
-    issued["data"]["token"].as_str().unwrap().to_string()
+    issue_with_inboxes(app, scopes, &[]).await.0
+}
+
+/// Issues a token named Agent with `scopes` that may add entries to `inboxes`; answers it and its id.
+async fn issue_with_inboxes(app: &TestApp, scopes: &[&str], inboxes: &[&str]) -> (String, String) {
+    let body = json!({ "name": "Agent", "scopes": scopes, "inboxes": inboxes });
+    let issued = json(app.post("/api/mcp/tokens", body).await).await["data"].clone();
+    let token = issued["token"].as_str().unwrap().to_string();
+    (token, issued["id"].as_str().unwrap().to_string())
+}
+
+/// The tokens the signed-in user issued, as they list them.
+async fn tokens(app: &TestApp) -> Value {
+    json(app.get("/api/mcp/tokens").await).await["data"].clone()
+}
+
+async fn sorted_tool_names(app: &TestApp, token: &str) -> Vec<String> {
+    let mut names = tool_names(app, token).await;
+    names.sort();
+    names
 }
 
 /// A JSON-RPC request to the MCP endpoint as a client without cookies sends it.
@@ -221,8 +241,6 @@ async fn tools_follow_the_token_scopes() {
     assert_eq!(initialized["result"]["serverInfo"]["name"], "yanrr");
 
     assert_eq!(tool_names(&app, &feeds_only).await, ["list_feeds"]);
-    let mut names = tool_names(&app, &all).await;
-    names.sort();
     let expected = [
         "get_entry",
         "list_entries",
@@ -230,7 +248,7 @@ async fn tools_follow_the_token_scopes() {
         "list_recent_reads",
         "search_entries",
     ];
-    assert_eq!(names, expected);
+    assert_eq!(sorted_tool_names(&app, &all).await, expected);
 
     let params = json!({ "name": "list_entries", "arguments": {} });
     let denied = json(rpc(&app, Some(&feeds_only), "tools/call", params).await).await;
@@ -240,6 +258,200 @@ async fn tools_follow_the_token_scopes() {
             .unwrap()
             .contains("entries:read")
     );
+}
+
+#[tokio::test]
+async fn token_permissions_change_after_issue() {
+    let app = enabled().await;
+    app.sign_up("bob@example.com").await;
+    create_inbox(&app, "bobs").await;
+    app.sign_up("alice@example.com").await;
+    create_inbox(&app, "digest").await;
+    create_inbox(&app, "news").await;
+    let (token, id) = issue_with_inboxes(&app, &[], &["digest", "digest"]).await;
+
+    let listed = tokens(&app).await;
+    assert_eq!(listed[0]["scopes"], json!([]));
+    assert_eq!(listed[0]["inboxes"], json!(["digest"]));
+    assert_eq!(tool_names(&app, &token).await, ["add_to_inbox"]);
+
+    let change = json!({ "id": id, "scopes": ["feeds:read"], "inboxes": ["news", "digest"] });
+    assert_eq!(app.put("/api/mcp/tokens", change).await.status(), 200);
+    let listed = tokens(&app).await;
+    assert_eq!(listed[0]["scopes"], json!(["feeds:read"]));
+    assert_eq!(listed[0]["inboxes"], json!(["digest", "news"]));
+    assert_eq!(
+        sorted_tool_names(&app, &token).await,
+        ["add_to_inbox", "list_feeds"]
+    );
+
+    let foreign = json!({ "name": "Agent", "scopes": [], "inboxes": ["bobs"] });
+    assert_error(app.post("/api/mcp/tokens", foreign).await, 400, 4).await;
+    let invalid = [
+        json!({ "id": id, "scopes": [], "inboxes": [] }),
+        json!({ "id": id, "scopes": [], "inboxes": ["bobs"] }),
+        json!({ "id": id, "scopes": [], "inboxes": ["nobody"] }),
+        json!({ "id": id, "scopes": ["feeds:write"] }),
+    ];
+    for body in invalid {
+        assert_error(app.put("/api/mcp/tokens", body).await, 400, 4).await;
+    }
+
+    // Deleting an inbox takes it from the tokens that could add to it.
+    app.delete("/api/inboxes", json!({ "handle": "news" }))
+        .await;
+    assert_eq!(tokens(&app).await[0]["inboxes"], json!(["digest"]));
+
+    // Someone else can not change it.
+    sign_in(&app, "bob@example.com").await;
+    let theirs = json!({ "id": id, "scopes": ALL_SCOPES, "inboxes": [] });
+    assert_error(app.put("/api/mcp/tokens", theirs).await, 404, 6).await;
+    assert_eq!(
+        sorted_tool_names(&app, &token).await,
+        ["add_to_inbox", "list_feeds"]
+    );
+}
+
+#[tokio::test]
+async fn tokens_that_read_inboxes_see_inbox_entries_among_the_others() {
+    let (app, fixtures) = (enabled().await, Fixtures::spawn().await);
+    let post = item("post", "Feed post", "<p>Body</p>", "2026-10-02T08:00:00Z");
+    fixtures.set("/feed", feed(vec![post]));
+    let letter = |guid: &str, title: &str, published: &str, read: bool| {
+        let content = format!("<p>{title} about Rust</p>");
+        json!({ "guid": guid, "publishedAt": published, "title": title, "content": content, "read": read })
+    };
+    app.sign_up("bob@example.com").await;
+    let bobs = create_inbox(&app, "bobs").await;
+    let theirs = letter("b", "Bob's letter", "2026-10-05T08:00:00Z", false);
+    deliver(&app, &bobs, theirs).await;
+    app.sign_up("alice@example.com").await;
+    subscribe(&app, &fixtures.url("/feed"), json!({})).await;
+    let news = create_inbox(&app, "news").await;
+    app.put(
+        "/api/inboxes",
+        json!({ "handle": "news", "title": "Newsletters" }),
+    )
+    .await;
+    let weekly = letter("weekly", "Weekly letter", "2026-10-03T08:00:00Z", false);
+    deliver(&app, &news, weekly).await;
+    let old = letter("old", "Old letter", "2026-10-01T08:00:00Z", true);
+    deliver(&app, &news, old).await;
+    search::index_pending(&app.state).await.unwrap();
+    let feeds_only = issue(&app, &["entries:read"]).await;
+    let inboxes_only = issue(&app, &["inboxes:read"]).await;
+    let both = issue(&app, &["entries:read", "inboxes:read"]).await;
+    let list =
+        async |token: &str, arguments: Value| content(&app, token, "list_entries", arguments).await;
+
+    assert_eq!(
+        sorted_tool_names(&app, &inboxes_only).await,
+        ["get_entry", "list_entries", "search_entries"]
+    );
+    assert_eq!(titles(&list(&feeds_only, json!({})).await), ["Feed post"]);
+    assert_eq!(
+        titles(&list(&inboxes_only, json!({})).await),
+        ["Weekly letter", "Old letter"]
+    );
+    let first = list(&both, json!({ "limit": 2 })).await;
+    assert_eq!(titles(&first), ["Weekly letter", "Feed post"]);
+    let weekly = &first["entries"][0];
+    assert_eq!(weekly["feedId"], Value::Null);
+    assert_eq!(weekly["inbox"], "news");
+    assert_eq!(weekly["feedTitle"], "Newsletters");
+    assert_eq!(first["entries"][1]["inbox"], Value::Null);
+    let cursor = first["nextCursor"].clone();
+    let rest = list(&both, json!({ "limit": 2, "cursor": cursor })).await;
+    assert_eq!(titles(&rest), ["Old letter"]);
+    assert_eq!(
+        titles(&list(&both, json!({ "unreadOnly": true })).await),
+        ["Weekly letter", "Feed post"]
+    );
+    assert_eq!(
+        titles(&list(&both, json!({ "inbox": "news" })).await),
+        ["Weekly letter", "Old letter"]
+    );
+    let refused = [
+        (&both, json!({ "inbox": "bobs" })),
+        (&feeds_only, json!({ "inbox": "news" })),
+        (&inboxes_only, json!({ "starredOnly": true })),
+    ];
+    for (token, arguments) in refused {
+        let result = call(&app, token, "list_entries", arguments).await;
+        assert_eq!(result["isError"], true);
+    }
+
+    let id = weekly["id"].clone();
+    let read = content(&app, &inboxes_only, "get_entry", json!({ "id": id })).await;
+    assert_eq!(read["content"], "Weekly letter about Rust");
+    let hidden = call(&app, &feeds_only, "get_entry", json!({ "id": id })).await;
+    assert_eq!(hidden["isError"], true);
+
+    let search = async |token: &str| {
+        content(&app, token, "search_entries", json!({ "query": "rust" })).await
+    };
+    assert_eq!(
+        titles(&search(&both).await),
+        ["Weekly letter", "Old letter"]
+    );
+    assert_eq!(search(&feeds_only).await["entries"], json!([]));
+}
+
+#[tokio::test]
+async fn agents_add_entries_to_the_inboxes_their_token_may() {
+    let app = enabled().await;
+    app.sign_up("alice@example.com").await;
+    create_inbox(&app, "digest").await;
+    create_inbox(&app, "news").await;
+    let (digest_only, _) = issue_with_inboxes(&app, &[], &["digest"]).await;
+    let inbox = async |handle: &str| {
+        let listed = app
+            .post("/api/entries/inbox", json!({ "inboxId": handle }))
+            .await;
+        json(listed).await["data"].clone()
+    };
+
+    let markdown = "Read **this** first.\n\n| A | B |\n| - | - |\n| 1 | 2 |";
+    let arguments = json!({
+        "title": "Daily digest",
+        "content": markdown,
+        "url": "https://example.com/digest",
+    });
+    let added = content(&app, &digest_only, "add_to_inbox", arguments).await;
+    assert_eq!(added, json!({ "inbox": "digest" }));
+
+    let listed = inbox("digest").await;
+    let entry = &listed[0]["entries"];
+    assert_eq!(listed[0]["read"], false);
+    assert_eq!(entry["title"], "Daily digest");
+    assert_eq!(entry["url"], "https://example.com/digest");
+    // The token's name tells which agent wrote it.
+    assert_eq!(entry["author"], "Agent");
+    let id = entry["id"].as_str().unwrap();
+    let detail = json(app.get(&format!("/api/entries/inbox?id={id}")).await).await;
+    let html = detail["data"]["entries"]["content"].as_str().unwrap();
+    assert!(html.contains("<strong>this</strong>"), "{html}");
+    assert!(html.contains("<table>"), "{html}");
+
+    let elsewhere = json!({ "title": "Elsewhere", "inbox": "news" });
+    let refused = call(&app, &digest_only, "add_to_inbox", elsewhere).await;
+    assert_eq!(refused["isError"], true);
+    let untitled = call(&app, &digest_only, "add_to_inbox", json!({ "title": " " })).await;
+    assert_eq!(untitled["isError"], true);
+    assert_eq!(inbox("news").await, json!([]));
+
+    // A token that may add to more than one inbox names it.
+    let (both, _) = issue_with_inboxes(&app, &[], &["digest", "news"]).await;
+    let unnamed = call(&app, &both, "add_to_inbox", json!({ "title": "News" })).await;
+    assert_eq!(unnamed["isError"], true);
+    let reason = unnamed["content"][0]["text"].as_str().unwrap();
+    assert!(
+        reason.contains("digest") && reason.contains("news"),
+        "{reason}"
+    );
+    let named = json!({ "title": "News", "inbox": "news" });
+    content(&app, &both, "add_to_inbox", named).await;
+    assert_eq!(inbox("news").await[0]["entries"]["title"], "News");
 }
 
 #[tokio::test]

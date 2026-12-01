@@ -1,5 +1,6 @@
-//! The MCP server at `/api/mcp`: tools for an agent to read what a user follows, reached with a bearer token the
-//! user issued. Only the token authenticates, never a session cookie, and its scopes decide which tools there are.
+//! The MCP server at `/api/mcp`: tools for an agent to read what a user follows and add entries to their inboxes,
+//! reached with a bearer token the user issued. Only the token authenticates, never a session cookie, and what it
+//! may do decides which tools there are.
 
 pub(super) mod history;
 pub(super) mod tokens;
@@ -107,12 +108,40 @@ fn principal_of(context: &RequestContext<RoleServer>) -> Result<&Principal, Erro
         .ok_or_else(|| ErrorData::internal_error("The request has no HTTP parts", None))
 }
 
-/// The scope a tool needs.
-fn scope_of(tool: &str) -> Option<Scope> {
+/// What a tool needs the token to allow.
+enum Need {
+    /// Any of these scopes.
+    Scope(&'static [Scope]),
+    /// An inbox to add entries to.
+    Inbox,
+}
+
+fn need_of(tool: &str) -> Option<Need> {
+    const ENTRIES: &[Scope] = &[Scope::Entries, Scope::Inboxes];
     match tool {
-        "list_feeds" => Some(Scope::Feeds),
-        "list_entries" | "search_entries" | "get_entry" => Some(Scope::Entries),
-        "list_recent_reads" => Some(Scope::History),
+        "list_feeds" => Some(Need::Scope(&[Scope::Feeds])),
+        "list_entries" | "search_entries" | "get_entry" => Some(Need::Scope(ENTRIES)),
+        "list_recent_reads" => Some(Need::Scope(&[Scope::History])),
+        "add_to_inbox" => Some(Need::Inbox),
+        _ => None,
+    }
+}
+
+/// Why a token with none of `scopes` may not do something.
+fn lacks(scopes: &[Scope]) -> String {
+    let names: Vec<_> = scopes.iter().map(|scope| scope.name()).collect();
+    format!("The token lacks the {} scope", names.join(" or "))
+}
+
+/// Why `principal` may not use a tool that needs `need`; `None` when it may.
+fn refusal(principal: &Principal, need: Need) -> Option<String> {
+    match need {
+        Need::Scope(scopes) if !scopes.iter().any(|scope| principal.scopes.contains(scope)) => {
+            Some(lacks(scopes))
+        }
+        Need::Inbox if principal.inboxes.is_empty() => {
+            Some("The token may add entries to no inbox".into())
+        }
         _ => None,
     }
 }
@@ -135,8 +164,9 @@ impl Server {
 #[tool_handler(
     router = self.tools,
     name = "yanrr",
-    instructions = "The user's RSS reader: the feeds they follow, their entries, a search of them, and what the \
-        user opened lately. Pass a page's nextCursor back for the next one."
+    instructions = "The user's RSS reader: the feeds they follow, their entries and those of their inboxes, a search \
+        of them, what the user opened lately, and the inboxes the token may add entries to, such as notes or digests \
+        written for the user. Pass a page's nextCursor back for the next one."
 )]
 impl ServerHandler for Server {
     async fn list_tools(
@@ -150,7 +180,7 @@ impl ServerHandler for Server {
             .list_all()
             .into_iter()
             .filter(|tool| {
-                scope_of(&tool.name).is_some_and(|scope| principal.scopes.contains(&scope))
+                need_of(&tool.name).is_some_and(|need| refusal(principal, need).is_none())
             })
             .collect();
         Ok(ListToolsResult::with_all_items(tools))
@@ -162,17 +192,15 @@ impl ServerHandler for Server {
         context: RequestContext<RoleServer>,
     ) -> Result<CallToolResponse, ErrorData> {
         let principal = principal_of(&context)?;
-        match scope_of(&request.name) {
-            Some(scope) if principal.scopes.contains(&scope) => {
+        let need = need_of(&request.name)
+            .ok_or_else(|| ErrorData::invalid_params("Unknown tool", None))?;
+        match refusal(principal, need) {
+            Some(reason) => Err(ErrorData::invalid_request(reason, None)),
+            None => {
                 self.tools
                     .call(ToolCallContext::new(self, request, context))
                     .await
             }
-            Some(scope) => Err(ErrorData::invalid_request(
-                format!("The token lacks the {} scope", scope.name()),
-                None,
-            )),
-            None => Err(ErrorData::invalid_params("Unknown tool", None)),
         }
     }
 }

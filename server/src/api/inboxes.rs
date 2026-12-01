@@ -189,30 +189,34 @@ pub async fn delete(
 }
 
 /// An entry for an inbox, as webhooks post it.
-#[derive(Deserialize)]
+#[derive(Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct NewEntry {
-    guid: String,
-    published_at: DateTime<Utc>,
-    title: Option<String>,
-    url: Option<String>,
-    description: Option<String>,
-    content: Option<String>,
-    author: Option<String>,
-    author_url: Option<String>,
-    author_avatar: Option<String>,
-    categories: Option<Vec<String>>,
-    media: Option<Value>,
-    attachments: Option<Value>,
-    extra: Option<Value>,
-    language: Option<String>,
+    pub(super) guid: String,
+    pub(super) published_at: DateTime<Utc>,
+    pub(super) title: Option<String>,
+    pub(super) url: Option<String>,
+    pub(super) description: Option<String>,
+    pub(super) content: Option<String>,
+    pub(super) author: Option<String>,
+    pub(super) author_url: Option<String>,
+    pub(super) author_avatar: Option<String>,
+    pub(super) categories: Option<Vec<String>>,
+    pub(super) media: Option<Value>,
+    pub(super) attachments: Option<Value>,
+    pub(super) extra: Option<Value>,
+    pub(super) language: Option<String>,
     /// Whether it arrives read.
-    read: Option<bool>,
+    pub(super) read: Option<bool>,
 }
 
 /// Stores `entry` in `inbox` unless the inbox has one with its guid, and tells the owner with a `timeline N`. A
 /// description or media left out are taken from the content, as for feeds.
-async fn deliver(state: &AppState, inbox: &inbox::Model, entry: NewEntry) -> ApiResult<()> {
+pub(super) async fn deliver(
+    state: &AppState,
+    inbox: &inbox::Model,
+    entry: NewEntry,
+) -> ApiResult<()> {
     let read = entry.read.unwrap_or(false);
     let content = entry.content.as_deref();
     let description = entry

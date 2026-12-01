@@ -22,8 +22,8 @@ pub struct OpenedBody {
     entry_id: String,
 }
 
-/// `POST /reading-history`: the user opened the entry. Only entries the tools show are noted, so inbox entries
-/// are not.
+/// `POST /reading-history`: the user opened the entry. Only feed entries the tools show are noted: the history
+/// keeps no inbox entries.
 pub async fn opened(
     State(state): State<AppState>,
     user: AuthUser,

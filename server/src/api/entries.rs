@@ -70,7 +70,7 @@ pub(super) fn marked_columns(content: bool) -> String {
 
 /// The columns of an inbox entry on [`INBOX_TIMELINE`], with its content only if `content`, and of its inbox as
 /// `i_<column>`.
-fn inboxed_columns(content: bool) -> String {
+pub(super) fn inboxed_columns(content: bool) -> String {
     let entry = entry_columns(inbox_entry::Column::iter(), content);
     let inbox: Vec<_> = inbox::Column::iter()
         .map(|column| format!("i.{0} AS i_{0}", column.as_str()))
@@ -79,7 +79,7 @@ fn inboxed_columns(content: bool) -> String {
 }
 
 /// An inbox entry and its inbox from a row selecting [`inboxed_columns`].
-fn inboxed(row: &QueryResult) -> Result<(inbox_entry::Model, inbox::Model), DbErr> {
+pub(super) fn inboxed(row: &QueryResult) -> Result<(inbox_entry::Model, inbox::Model), DbErr> {
     let entry = inbox_entry::Model::from_query_result(row, "")?;
     Ok((entry, inbox::Model::from_query_result(row, "i_")?))
 }

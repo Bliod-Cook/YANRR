@@ -4,7 +4,8 @@ import { Divider } from "@follow/components/ui/divider/index.js"
 import { Input } from "@follow/components/ui/input/index.js"
 import { Label } from "@follow/components/ui/label/index.js"
 import { env } from "@follow/shared/env.desktop"
-import type { McpScope, McpToken } from "@follow/store/api-contract"
+import type { McpPermissions, McpScope, McpToken } from "@follow/store/api-contract"
+import { useInboxList, usePrefetchInboxList } from "@follow/store/inbox/hooks"
 import { getApiUrl } from "@follow/utils/server-url"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useState } from "react"
@@ -22,12 +23,19 @@ import { SettingSectionTitle } from "../../section"
 const SCOPE_LABELS = {
   "feeds:read": "integration.mcp_server.scope.feeds",
   "entries:read": "integration.mcp_server.scope.entries",
+  "inboxes:read": "integration.mcp_server.scope.inboxes",
   "history:read": "integration.mcp_server.scope.history",
 } as const satisfies Record<McpScope, string>
 const SCOPES = Object.keys(SCOPE_LABELS) as McpScope[]
 const TOKENS_QUERY_KEY = ["mcp-tokens"]
 // Where agents reach the server, rather than where the desktop app's requests go
 const ENDPOINT = `${getApiUrl(env.VITE_WEB_URL)}/mcp`
+
+const toggled = <T,>(list: T[], item: T, checked: boolean) =>
+  checked ? [...list, item] : list.filter((other) => other !== item)
+
+const grantsAnything = ({ scopes, inboxes }: McpPermissions) =>
+  scopes.length > 0 || inboxes.length > 0
 
 /** The tokens agents reach the server's MCP endpoint with, when the server offers one */
 export const McpSection = () => {
@@ -83,6 +91,12 @@ const McpTokens = () => {
       content: () => <CreateTokenModalContent />,
     })
 
+  const handleEdit = (token: McpToken) =>
+    present({
+      title: t("integration.mcp_server.edit"),
+      content: () => <EditTokenModalContent token={token} />,
+    })
+
   return (
     <div className="space-y-4">
       <SettingSectionTitle title={t("integration.mcp_server.title")} />
@@ -113,7 +127,9 @@ const McpTokens = () => {
           <div className="min-w-0 flex-1">
             <div className="font-medium text-text">{token.name}</div>
             <div className="text-xs text-text-tertiary">
-              {token.scopes.join(", ")} ·{" "}
+              {token.scopes.length > 0 && `${token.scopes.join(", ")} · `}
+              {token.inboxes.length > 0 &&
+                `${t("integration.mcp_server.adds_to", { inboxes: token.inboxes.join(", ") })} · `}
               {token.lastUsedAt ? (
                 <>
                   {t("integration.mcp_server.last_used")} <RelativeTime date={token.lastUsedAt} />
@@ -123,6 +139,15 @@ const McpTokens = () => {
               )}
             </div>
           </div>
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={() => handleEdit(token)}
+            buttonClassName="size-8 p-0"
+            aria-label={t("integration.mcp_server.edit")}
+          >
+            <i className="i-mgc-edit-cute-re" />
+          </Button>
           <Button
             size="sm"
             variant="ghost"
@@ -138,24 +163,72 @@ const McpTokens = () => {
   )
 }
 
+/** The scopes a token reads with and the inboxes it may add entries to */
+const PermissionFields = ({
+  value,
+  onChange,
+}: {
+  value: McpPermissions
+  onChange: (value: McpPermissions) => void
+}) => {
+  const { t } = useTranslation("settings")
+  usePrefetchInboxList()
+  const inboxes = useInboxList()
+  return (
+    <>
+      <fieldset className="flex flex-col gap-2">
+        <legend className="mb-2 text-sm font-medium">{t("integration.mcp_server.scopes")}</legend>
+        {SCOPES.map((scope) => (
+          <label key={scope} className="flex items-center gap-2 text-sm">
+            <Checkbox
+              checked={value.scopes.includes(scope)}
+              onCheckedChange={(checked) =>
+                onChange({ ...value, scopes: toggled(value.scopes, scope, checked === true) })
+              }
+            />
+            {t(SCOPE_LABELS[scope])}
+          </label>
+        ))}
+      </fieldset>
+      {inboxes.length > 0 && (
+        <fieldset className="flex flex-col gap-2">
+          <legend className="mb-2 text-sm font-medium">
+            {t("integration.mcp_server.inboxes")}
+          </legend>
+          {inboxes.map((inbox) => (
+            <label key={inbox.id} className="flex items-center gap-2 text-sm">
+              <Checkbox
+                checked={value.inboxes.includes(inbox.id)}
+                onCheckedChange={(checked) =>
+                  onChange({
+                    ...value,
+                    inboxes: toggled(value.inboxes, inbox.id, checked === true),
+                  })
+                }
+              />
+              {inbox.title || inbox.id}
+              {inbox.title && <span className="text-text-tertiary">{inbox.id}</span>}
+            </label>
+          ))}
+        </fieldset>
+      )}
+    </>
+  )
+}
+
 const CreateTokenModalContent = () => {
   const { t } = useTranslation("settings")
   const queryClient = useQueryClient()
   const [name, setName] = useState("")
-  const [scopes, setScopes] = useState<McpScope[]>(SCOPES)
+  const [permissions, setPermissions] = useState<McpPermissions>({ scopes: SCOPES, inboxes: [] })
   const create = useMutation({
-    mutationFn: () => followApi.mcpTokens.create({ name: name.trim(), scopes }),
+    mutationFn: () => followApi.mcpTokens.create({ name: name.trim(), ...permissions }),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: TOKENS_QUERY_KEY }),
     onError: (error) => toastFetchError(error),
   })
 
   const token = create.data?.data.token
   if (token) return <IssuedToken token={token} />
-
-  const toggle = (scope: McpScope, checked: boolean) =>
-    setScopes((current) =>
-      checked ? [...current, scope] : current.filter((other) => other !== scope),
-    )
 
   return (
     <form
@@ -174,24 +247,46 @@ const CreateTokenModalContent = () => {
           autoFocus
         />
       </div>
-      <fieldset className="flex flex-col gap-2">
-        <legend className="mb-2 text-sm font-medium">{t("integration.mcp_server.scopes")}</legend>
-        {SCOPES.map((scope) => (
-          <label key={scope} className="flex items-center gap-2 text-sm">
-            <Checkbox
-              checked={scopes.includes(scope)}
-              onCheckedChange={(checked) => toggle(scope, checked === true)}
-            />
-            {t(SCOPE_LABELS[scope])}
-          </label>
-        ))}
-      </fieldset>
+      <PermissionFields value={permissions} onChange={setPermissions} />
       <Button
         type="submit"
-        disabled={!name.trim() || scopes.length === 0}
+        disabled={!name.trim() || !grantsAnything(permissions)}
         isLoading={create.isPending}
       >
         {t("words.create", { ns: "common" })}
+      </Button>
+    </form>
+  )
+}
+
+const EditTokenModalContent = ({ token }: { token: McpToken }) => {
+  const { t } = useTranslation("settings")
+  const { dismiss } = useCurrentModal()
+  const queryClient = useQueryClient()
+  const [permissions, setPermissions] = useState<McpPermissions>({
+    scopes: token.scopes,
+    inboxes: token.inboxes,
+  })
+  const update = useMutation({
+    mutationFn: () => followApi.mcpTokens.update({ id: token.id, ...permissions }),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: TOKENS_QUERY_KEY })
+      dismiss()
+    },
+    onError: (error) => toastFetchError(error),
+  })
+
+  return (
+    <form
+      className="flex w-[400px] max-w-full flex-col gap-4"
+      onSubmit={(event) => {
+        event.preventDefault()
+        update.mutate()
+      }}
+    >
+      <PermissionFields value={permissions} onChange={setPermissions} />
+      <Button type="submit" disabled={!grantsAnything(permissions)} isLoading={update.isPending}>
+        {t("words.save", { ns: "common" })}
       </Button>
     </form>
   )
