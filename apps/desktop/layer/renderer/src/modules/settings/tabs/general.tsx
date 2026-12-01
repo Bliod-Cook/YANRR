@@ -370,7 +370,7 @@ const NettingSetting = () => {
       <SettingInput
         type="text"
         label={t("general.proxy.label")}
-        labelClassName="w-[150px]"
+        className="grid grid-cols-[minmax(0,1fr)_43%] gap-4"
         value={draft ?? proxyConfig}
         onChange={(event) => {
           setDraft(event.target.value)
