@@ -1,3 +1,4 @@
+import translationCss from "@follow/components/assets/translation.css?inline"
 import { useIsDark } from "@follow/hooks"
 import { getAccentColorValue } from "@follow/shared/settings/constants"
 import { hexToHslString } from "@follow/utils"
@@ -101,7 +102,7 @@ export const ShadowDOM: FC<
             data-theme={dark ? "dark" : "light"}
             className="font-theme"
           >
-            {injectHostStyles ? stylesElements : null}
+            {injectHostStyles ? stylesElements : <style>{translationCss}</style>}
             {props.children}
           </div>
         </ShadowDOMContext>

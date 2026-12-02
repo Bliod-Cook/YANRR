@@ -11,6 +11,26 @@ const elements = (tree: Root | Element, tagName: string): Element[] =>
   )
 
 describe("sanitizer", () => {
+  it.each([{}, { noMedia: true }, { renderInlineStyle: true }])(
+    "keeps just the bilingual placements on spans with %j",
+    (options) => {
+      const html = [
+        '<span data-yanrr-translation="inline">标题</span>',
+        '<span data-yanrr-translation="block"><span>正文</span></span>',
+        '<span data-yanrr-translation="other">Other</span>',
+        '<p data-yanrr-translation="inline">Body</p>',
+      ].join("")
+      const { hastTree } = parseHtml(html, options)
+      expect(elements(hastTree, "span").map((span) => span.properties)).toEqual([
+        { dataYanrrTranslation: "inline" },
+        { dataYanrrTranslation: "block" },
+        {},
+        {},
+      ])
+      expect(elements(hastTree, "p")[0]?.properties).toEqual({})
+    },
+  )
+
   it("drops a style element inside SVG, whose text a browser parses as markup", () => {
     const { hastTree } = parseHtml(
       "<svg><style>&lt;foreignObject&gt;&lt;img src=x onerror=alert(1)&gt;&lt;/foreignObject&gt;</style></svg>",

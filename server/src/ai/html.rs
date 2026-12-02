@@ -13,22 +13,20 @@ const CODE: &[&str] = &["pre"];
 pub fn texts(html: &str) -> Vec<String> {
     let document = Document::fragment(html);
     runs(&document.html_root())
-        .iter()
-        .map(|run| text(run))
+        .map(|(_, source)| normalize_whitespace(&source))
         .collect()
 }
 
-/// `html` with each run replaced by its translation, or followed by it on a line of its own when `bilingual`;
+/// `html` with each run replaced by its translation, or followed by it when `bilingual`;
 /// `translations` are those of [`texts`], in order.
 pub fn translated(html: &str, translations: &[String], bilingual: bool) -> String {
     let document = Document::fragment(html);
     let root = document.html_root();
-    for (run, translation) in runs(&root).iter().zip(translations) {
+    for ((run, source), translation) in runs(&root).zip(translations) {
         let translation = document.tree.new_text(translation.as_str());
         if bilingual {
             let last = run.last().expect("a run has a node");
-            last.insert_after(&translation);
-            last.insert_after(&document.tree.new_element("br"));
+            insert_bilingual(last, &source, &translation);
         } else {
             run[0].insert_before(&translation);
             run.iter().for_each(NodeRef::remove_from_parent);
@@ -37,8 +35,32 @@ pub fn translated(html: &str, translations: &[String], bilingual: bool) -> Strin
     root.inner_html().to_string()
 }
 
+fn insert_bilingual(last: &NodeRef, source: &str, translation: &NodeRef) {
+    let tree = last.tree;
+    let wrapper = tree.new_element("span");
+    let source = source.trim();
+    let normalized = normalize_whitespace(source);
+    // Match the extension's length threshold in UTF-16 units, including for emoji.
+    let inline = !source.contains(['\r', '\n'])
+        && normalized.encode_utf16().count() <= 24
+        && normalized.split(' ').count() <= 4;
+    let separator = if inline {
+        wrapper.set_attr("data-yanrr-translation", "inline");
+        wrapper.append_child(translation);
+        tree.new_text("\u{2002}")
+    } else {
+        wrapper.set_attr("data-yanrr-translation", "block");
+        let inner = tree.new_element("span");
+        inner.append_child(translation);
+        wrapper.append_child(&inner);
+        tree.new_element("br")
+    };
+    last.insert_after(&separator);
+    separator.insert_after(&wrapper);
+}
+
 /// The runs under `root` that have text: sibling text and inline elements between the elements that end them.
-fn runs<'a>(root: &NodeRef<'a>) -> Vec<Vec<NodeRef<'a>>> {
+fn runs<'a>(root: &NodeRef<'a>) -> impl Iterator<Item = (Vec<NodeRef<'a>>, String)> {
     enum Step<'a> {
         Enter(NodeRef<'a>),
         Leave,
@@ -62,8 +84,10 @@ fn runs<'a>(root: &NodeRef<'a>) -> Vec<Vec<NodeRef<'a>>> {
         }
     }
     found.push(run);
-    found.retain(|run| !text(run).is_empty());
-    found
+    found.into_iter().filter_map(|run| {
+        let source: String = run.iter().map(|node| node.text().to_string()).collect();
+        (!source.trim().is_empty()).then_some((run, source))
+    })
 }
 
 /// Whether `node` ends a run: a block, line break, media, code or what is never shown.
@@ -90,9 +114,7 @@ fn holding(root: &NodeRef) -> HashSet<NodeId> {
     holding
 }
 
-/// The text of a run with whitespace collapsed.
-fn text(run: &[NodeRef]) -> String {
-    let text: String = run.iter().map(|node| node.text().to_string()).collect();
+fn normalize_whitespace(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
@@ -117,8 +139,36 @@ mod tests {
         );
         assert_eq!(
             translated(HTML, &translations, true),
-            r#"Intro <b>text</b><br>INTRO TEXT<p>One <a href="/a">link</a>.<br>ONE LINK.</p><ul><li>Item<br>ITEM<ul><li>Sub<br>SUB</li></ul></li></ul>Line 1<br>LINE 1<br>Line 2<br>LINE 2<img src="a.png"><pre>code</pre>"#
+            concat!(
+                "Intro <b>text</b>\u{2002}<span data-yanrr-translation=\"inline\">INTRO TEXT</span>",
+                "<p>One <a href=\"/a\">link</a>.\u{2002}<span data-yanrr-translation=\"inline\">ONE LINK.</span></p>",
+                "<ul><li>Item\u{2002}<span data-yanrr-translation=\"inline\">ITEM</span>",
+                "<ul><li>Sub\u{2002}<span data-yanrr-translation=\"inline\">SUB</span></li></ul></li></ul>",
+                "Line 1\u{2002}<span data-yanrr-translation=\"inline\">LINE 1</span><br>",
+                "Line 2\u{2002}<span data-yanrr-translation=\"inline\">LINE 2</span><img src=\"a.png\"><pre>code</pre>",
+            )
         );
+    }
+
+    #[test]
+    fn only_short_single_line_sources_keep_the_translation_inline() {
+        for (source, placement) in [
+            ("1234567890123456789012😀", "inline"),
+            ("12345678901234567890123😀", "block"),
+            ("\n  one   two <b>three</b> four  \n", "inline"),
+            ("one two three four five", "block"),
+            ("one\ntwo", "block"),
+        ] {
+            let html = translated(source, &["<b>译文 & more</b>".into()], true);
+            let doc = Document::fragment(html);
+            let wrapper = doc.select("span[data-yanrr-translation]");
+            assert_eq!(
+                wrapper.attr("data-yanrr-translation").as_deref(),
+                Some(placement),
+                "{source:?}"
+            );
+            assert_eq!(wrapper.text().as_ref(), "<b>译文 & more</b>");
+        }
     }
 
     #[test]

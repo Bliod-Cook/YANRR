@@ -1,0 +1,10 @@
+span[data-yanrr-translation="inline"],
+span[data-yanrr-translation="block"] > span {
+  border-bottom: 1px solid hsl(var(--fo-a));
+}
+
+span[data-yanrr-translation="block"] {
+  display: inline-block;
+  max-inline-size: 100%;
+  margin-block: 8px;
+}

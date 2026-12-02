@@ -223,6 +223,13 @@ const createSanitizeSchema = ({
 }): Schema => {
   const schema: Schema = {
     ...defaultSchema,
+    attributes: {
+      ...defaultSchema.attributes,
+      span: [
+        ...(defaultSchema.attributes?.span ?? []),
+        ["dataYanrrTranslation", "inline", "block"],
+      ],
+    },
     tagNames: [...defaultSchema.tagNames!, "math"],
     // Dropped with their text when not allowed, instead of leaving it in the article
     strip: [...defaultSchema.strip!, "style", "title"],
@@ -249,7 +256,7 @@ const createSanitizeSchema = ({
       ...(renderInlineStyle ? ["style"] : []),
     ],
     attributes: {
-      ...defaultSchema.attributes,
+      ...schema.attributes,
       "*": renderInlineStyle
         ? [...defaultSchema.attributes!["*"]!, "style", "className"]
         : defaultSchema.attributes!["*"]!,

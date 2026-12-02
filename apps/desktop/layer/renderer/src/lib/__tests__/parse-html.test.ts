@@ -468,12 +468,16 @@ describe("parseHtml style blocks", () => {
         createElement(
           ShadowDOM,
           { injectHostStyles: false },
-          parseHtml(`<style>${css}</style>`, { renderInlineStyle: true }).toContent(),
+          createElement(
+            "article",
+            null,
+            parseHtml(`<style>${css}</style>`, { renderInlineStyle: true }).toContent(),
+          ),
         ),
       ),
     )
     const { shadowRoot } = [...container.querySelectorAll("div")].find((div) => div.shadowRoot)!
-    const styles = [...shadowRoot!.querySelectorAll("style")].map((style) => ({
+    const styles = [...shadowRoot!.querySelectorAll("article style")].map((style) => ({
       text: style.textContent,
       elements: style.children.length,
     }))

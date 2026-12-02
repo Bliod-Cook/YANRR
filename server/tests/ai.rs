@@ -322,7 +322,7 @@ async fn texts_the_model_merges_are_translated_again_in_halves() {
 #[tokio::test]
 async fn content_is_translated_beside_or_instead_of_the_original() {
     let fixtures = Fixtures::spawn().await;
-    let content = r#"<p>One.</p><p>Two <a href="https://example.com/">links</a>.</p>"#;
+    let content = r#"<h2>Features</h2><ul><li>Chat and <a href="https://example.com/">work</a> in the same workspace.</li></ul>"#;
     let item = json!([{ "id": "post", "title": "Post", "content_html": content }]);
     let app = following(&fixtures, item).await;
     let id = entry_id(&app, "post").await;
@@ -331,9 +331,13 @@ async fn content_is_translated_beside_or_instead_of_the_original() {
     let bilingual = translate(&app, batch("bilingual")).await;
     let translated = translate(&app, batch("translation-only")).await;
 
-    let beside = r#"<p>One.<br>T: One.</p><p>Two <a href="https://example.com/">links</a>.<br>T: Two links.</p>"#;
+    let beside = concat!(
+        "<h2>Features\u{2002}<span data-yanrr-translation=\"inline\">T: Features</span></h2>",
+        r#"<ul><li>Chat and <a href="https://example.com/">work</a> in the same workspace.<br>"#,
+        r#"<span data-yanrr-translation="block"><span>T: Chat and work in the same workspace.</span></span></li></ul>"#,
+    );
     assert_eq!(bilingual[&id], json!({ "content": beside }));
-    let instead = "<p>T: One.</p><p>T: Two links.</p>";
+    let instead = "<h2>T: Features</h2><ul><li>T: Chat and work in the same workspace.</li></ul>";
     assert_eq!(translated[&id], json!({ "content": instead }));
     assert_eq!(fixtures.requests(AI_PATH).len(), 1);
 }
