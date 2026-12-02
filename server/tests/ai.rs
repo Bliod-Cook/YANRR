@@ -110,7 +110,8 @@ async fn summaries_are_made_once_per_text() {
     let path = format!("/api/ai/summary?id={id}&language=ja&target=content");
     let summary = json(app.get(&path).await).await;
 
-    let expected = "Summary: Rust 2.0\n\nRust 2.0 is out.\nUpgrade now.";
+    let expected = "Summary: Rust 2.0\n\nRust 2.0 is out.\nUpgrade now.\n\n---\n\
+        Write the summary in Japanese. 要約は日本語で書いてください。";
     assert_eq!(summary, json!({ "code": 0, "data": expected }));
     let requests = fixtures.requests(AI_PATH);
     assert_eq!(requests[0].authorization.as_deref(), Some("Bearer ai-key"));
@@ -246,9 +247,38 @@ async fn a_long_article_is_summarized_from_its_start() {
         .await;
 
     let request: Value = serde_json::from_str(&fixtures.requests(AI_PATH)[0].body).unwrap();
-    let article = request["messages"][1]["content"].as_str().unwrap();
+    let content = request["messages"][1]["content"].as_str().unwrap();
+    let article = content
+        .strip_suffix("\n\n---\nWrite the summary in English.")
+        .unwrap();
     assert_eq!(article.len(), 32 << 10);
     assert!(article.starts_with("Long\n\naaa"));
+}
+
+#[tokio::test]
+async fn only_articles_long_enough_are_summarized_as_key_points() {
+    let fixtures = Fixtures::spawn().await;
+    // A Chinese character counts as half a word: 250 of them are short, 400 long.
+    let items = json!([
+        { "id": "words", "content_html": format!("<p>{}</p>", "word ".repeat(200)) },
+        { "id": "short", "content_html": format!("<p>{}</p>", "字".repeat(250)) },
+        { "id": "long", "content_html": format!("<p>{}</p>", "字".repeat(400)) },
+    ]);
+    let app = following(&fixtures, items).await;
+
+    let mut lists = HashMap::new();
+    for guid in ["words", "short", "long"] {
+        let id = entry_id(&app, guid).await;
+        app.get(&format!("/api/ai/summary?id={id}&language=en"))
+            .await;
+        let request = fixtures.requests(AI_PATH).pop().unwrap();
+        let request: Value = serde_json::from_str(&request.body).unwrap();
+        let prompt = request["messages"][0]["content"].as_str().unwrap();
+        lists.insert(guid, prompt.contains("Markdown list"));
+    }
+
+    let expected = HashMap::from([("words", true), ("short", false), ("long", true)]);
+    assert_eq!(lists, expected);
 }
 
 #[tokio::test]
