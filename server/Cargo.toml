@@ -19,6 +19,8 @@ futures = "0.3"
 hmac = "0.12"
 # Its proxy matcher is reqwest's, so the image proxy routes each request as reqwest does.
 hyper-util = { version = "0.1", default-features = false, features = ["client-proxy"] }
+# Only the formats `image_type::sniff` lets through, so that nothing else passes for an image.
+imagesize = { version = "0.15", default-features = false, features = ["gif", "heif", "ico", "jpeg", "png", "webp"] }
 isolang = { version = "2", default-features = false }
 jsonwebtoken = { version = "11", default-features = false, features = ["rust_crypto", "use_pem"] }
 log = "0.4"

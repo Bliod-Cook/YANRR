@@ -1,6 +1,7 @@
 //! Requests for the images feeds point at, made as a browser makes them.
 
 mod referer;
+pub mod size;
 mod target;
 
 use std::{sync::Arc, time::Duration};

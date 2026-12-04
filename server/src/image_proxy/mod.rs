@@ -5,7 +5,7 @@
 use std::{io, sync::Arc, time::Duration};
 
 use axum::{
-    Router,
+    Json, Router,
     body::{Body, Bytes},
     extract::{Path, State},
     http::{StatusCode, header},
@@ -56,10 +56,12 @@ impl ImageProxy {
 }
 
 /// `GET /{signature}/{url}`: the image at `url`, both in unpadded base64url, the signature being the HMAC-SHA256 of
-/// `url` with the proxy's key.
+/// `url` with the proxy's key. `GET /size/{signature}/{url}`: the size it is shown at, as `{"width", "height"}`,
+/// which the main server asks for so that measuring images goes out through the proxy too.
 pub fn router(proxy: ImageProxy) -> Router {
     Router::new()
         .route("/{signature}/{url}", get(serve))
+        .route("/size/{signature}/{url}", get(serve_size))
         .with_state(proxy)
 }
 
@@ -67,28 +69,32 @@ async fn serve(
     State(proxy): State<ImageProxy>,
     Path((signature, url)): Path<(String, String)>,
 ) -> Response {
-    let decoded = URL_SAFE_NO_PAD.decode(url).ok();
-    let Some(url) = decoded.and_then(|url| String::from_utf8(url).ok()) else {
-        return refused(StatusCode::BAD_REQUEST);
-    };
-    let signed = URL_SAFE_NO_PAD
-        .decode(signature)
-        .is_ok_and(|signature| mac(&proxy.key, &url).verify_slice(&signature).is_ok());
-    if !signed {
-        return refused(StatusCode::FORBIDDEN);
+    match proxy.verified(&signature, &url) {
+        Ok(url) => answered(proxy.fetch(url).await),
+        Err(status) => refused(status),
     }
-    let url = match Url::parse(&url) {
-        Ok(url) if matches!(url.scheme(), "http" | "https") => url,
-        _ => return refused(StatusCode::BAD_REQUEST),
-    };
-    match proxy.fetch(url).await {
-        Ok(response) => response,
-        Err(err) => {
-            // Broken images are common in feeds; they are no concern of the operator's.
-            tracing::debug!("image proxy: {err}");
-            refused(StatusCode::BAD_GATEWAY)
+}
+
+async fn serve_size(
+    State(proxy): State<ImageProxy>,
+    Path((signature, url)): Path<(String, String)>,
+) -> Response {
+    match proxy.verified(&signature, &url) {
+        Ok(url) => {
+            let size = image::size::measure(&proxy.client, url).await;
+            answered(size.map(|size| Json(size).into_response()))
         }
+        Err(status) => refused(status),
     }
+}
+
+/// `answer`, or 502 when the image could not be had.
+fn answered(answer: Result<Response, String>) -> Response {
+    answer.unwrap_or_else(|err| {
+        // Broken images are common in feeds; they are no concern of the operator's.
+        tracing::debug!("image proxy: {err}");
+        refused(StatusCode::BAD_GATEWAY)
+    })
 }
 
 fn refused(status: StatusCode) -> Response {
@@ -96,6 +102,24 @@ fn refused(status: StatusCode) -> Response {
 }
 
 impl ImageProxy {
+    /// The URL that `url` holds in unpadded base64url, once `signature` is the one the proxy's key gives it.
+    fn verified(&self, signature: &str, url: &str) -> Result<Url, StatusCode> {
+        let decoded = URL_SAFE_NO_PAD.decode(url).ok();
+        let url = decoded
+            .and_then(|url| String::from_utf8(url).ok())
+            .ok_or(StatusCode::BAD_REQUEST)?;
+        let signed = URL_SAFE_NO_PAD
+            .decode(signature)
+            .is_ok_and(|signature| mac(&self.key, &url).verify_slice(&signature).is_ok());
+        if !signed {
+            return Err(StatusCode::FORBIDDEN);
+        }
+        match Url::parse(&url) {
+            Ok(url) if matches!(url.scheme(), "http" | "https") => Ok(url),
+            _ => Err(StatusCode::BAD_REQUEST),
+        }
+    }
+
     /// The image at `url`, passed on as it arrives once its leading bytes tell it is one.
     async fn fetch(&self, url: Url) -> Result<Response, String> {
         let mut response = self.client.get(url, self.limits.timeout).await?;
@@ -163,7 +187,7 @@ mod tests {
     use super::*;
 
     const KEY: &str = "test-image-proxy-key-of-32-characters";
-    const PNG: &[u8] = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR";
+    const PNG: &[u8] = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\0\x03\0\0\0\x02";
     const SMALL: Limits = Limits {
         timeout: Duration::from_secs(5),
         max_body: 64,
@@ -250,15 +274,30 @@ mod tests {
         let (image, count) = upstream(PNG, "image/png").await;
         let other = format!("{image}?other");
         let proxy = local_proxy().await;
-        let forged = signed(&proxy, &other).replace(
-            &URL_SAFE_NO_PAD.encode(&other),
-            &URL_SAFE_NO_PAD.encode(&image),
-        );
+        let forged = |base: &str| {
+            signed(base, &other).replace(
+                &URL_SAFE_NO_PAD.encode(&other),
+                &URL_SAFE_NO_PAD.encode(&image),
+            )
+        };
 
-        let res = request(forged).await;
-
-        assert_eq!(res.status(), 403);
+        for base in [proxy.clone(), format!("{proxy}/size")] {
+            let res = request(forged(&base)).await;
+            assert_eq!(res.status(), 403, "{base}");
+        }
         assert_eq!(count.load(Ordering::Relaxed), 0);
+    }
+
+    #[tokio::test]
+    async fn tells_the_size_signed_images_are_shown_at() {
+        let (image, _) = upstream(PNG, "image/png").await;
+        let proxy = local_proxy().await;
+
+        let res = request(signed(&format!("{proxy}/size"), &image)).await;
+
+        assert_eq!(res.status(), 200);
+        let size: serde_json::Value = res.json().await.unwrap();
+        assert_eq!(size, serde_json::json!({ "width": 3, "height": 2 }));
     }
 
     #[tokio::test]
