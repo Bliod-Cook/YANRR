@@ -2,33 +2,27 @@
 //! want a Referer a browser cannot send. It needs no database, so it can run on another machine, and it serves only
 //! URLs signed with its key, which the main server hands to signed-in clients.
 
-mod referer;
-mod target;
-
 use std::{io, sync::Arc, time::Duration};
 
 use axum::{
     Router,
     body::{Body, Bytes},
     extract::{Path, State},
-    http::{StatusCode, Uri, header},
+    http::{StatusCode, header},
     response::{IntoResponse, Response},
     routing::get,
 };
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use futures::{StreamExt, stream};
 use hmac::{Hmac, Mac};
-use hyper_util::client::proxy::matcher::Matcher;
 use reqwest::Url;
 use sha2::Sha256;
 
 use crate::{
-    fetch::http::{self, Limits, MAX_REDIRECTS},
-    image_type,
+    fetch::http::{self, Limits},
+    image, image_type,
 };
 
-/// What a browser asks for when loading an image.
-const ACCEPT_IMAGES: &str = "image/avif,image/webp,image/apng,image/*,*/*;q=0.8";
 const MIN_KEY_LEN: usize = 32;
 /// Large enough for the animated GIFs of social feeds.
 const LIMITS: Limits = Limits {
@@ -39,21 +33,13 @@ const LIMITS: Limits = Limits {
 #[derive(Clone)]
 pub struct ImageProxy {
     key: Arc<str>,
-    /// Which URLs go through the proxy the environment sets, decided as reqwest decides it.
-    proxies: Arc<Matcher>,
-    /// Through that proxy, which then decides what it reaches.
-    proxied: reqwest::Client,
-    /// Straight to the image host.
-    direct: reqwest::Client,
+    client: image::Client,
     limits: &'static Limits,
-    /// Whether straight requests may reach public addresses only.
-    public_only: bool,
 }
 
 impl ImageProxy {
     /// A proxy for URLs signed with `key` that fetches straight from public addresses only, unless
-    /// `allow_private_addresses`, and through the proxy the environment sets (`HTTPS_PROXY`, `HTTP_PROXY`, `ALL_PROXY`,
-    /// `NO_PROXY`) from whatever that proxy reaches.
+    /// `allow_private_addresses`, and through the proxy the environment sets as [`image::Client::new`] does.
     pub fn new(key: &str, allow_private_addresses: bool) -> Result<Self, String> {
         // Anyone who guesses the key can have the proxy fetch for them
         if key.len() < MIN_KEY_LEN {
@@ -61,14 +47,10 @@ impl ImageProxy {
                 "image_proxy.key must be at least {MIN_KEY_LEN} characters"
             ));
         }
-        let public_only = !allow_private_addresses;
         Ok(Self {
             key: key.into(),
-            proxies: Arc::new(Matcher::from_env()),
-            proxied: target::proxied_client(),
-            direct: target::direct_client(public_only),
+            client: image::Client::new(!allow_private_addresses),
             limits: &LIMITS,
-            public_only,
         })
     }
 }
@@ -116,7 +98,7 @@ fn refused(status: StatusCode) -> Response {
 impl ImageProxy {
     /// The image at `url`, passed on as it arrives once its leading bytes tell it is one.
     async fn fetch(&self, url: Url) -> Result<Response, String> {
-        let mut response = self.follow(url).await?;
+        let mut response = self.client.get(url, self.limits.timeout).await?;
         let max_body = self.limits.max_body;
         let too_large = move || format!("Image is larger than {} MiB", max_body >> 20);
         if response
@@ -161,47 +143,6 @@ impl ImageProxy {
         ];
         Ok((headers, Body::from_stream(body)).into_response())
     }
-
-    /// The successful answer for `url`, following redirects, each on its own route.
-    async fn follow(&self, mut url: Url) -> Result<reqwest::Response, String> {
-        for _ in 0..=MAX_REDIRECTS {
-            let uri: Uri = url.as_str().parse().map_err(|_| "Not a valid URI")?;
-            let client = if self.proxies.intercept(&uri).is_some() {
-                // What the operator's proxy reaches is theirs to decide
-                &self.proxied
-            } else if !self.public_only || target::allows(&url) {
-                &self.direct
-            } else {
-                return Err("Not a public address".into());
-            };
-            let referer = referer::referer(&url);
-            let response = client
-                .get(url.clone())
-                .header(header::USER_AGENT, referer::user_agent())
-                .header(header::ACCEPT, ACCEPT_IMAGES)
-                .header(header::REFERER, &referer)
-                .header(header::ORIGIN, &referer)
-                .timeout(self.limits.timeout)
-                .send()
-                .await
-                .map_err(http::describe)?;
-            let status = response.status();
-            if status.is_redirection() {
-                let location = response
-                    .headers()
-                    .get(header::LOCATION)
-                    .and_then(|location| location.to_str().ok())
-                    .ok_or("Redirect without Location")?;
-                url = url.join(location).map_err(|err| err.to_string())?;
-                continue;
-            }
-            if !status.is_success() {
-                return Err(format!("HTTP {}", status.as_u16()));
-            }
-            return Ok(response);
-        }
-        Err("Too many redirects".into())
-    }
 }
 
 fn mac(key: &str, url: &str) -> Hmac<Sha256> {
@@ -213,16 +154,9 @@ fn mac(key: &str, url: &str) -> Hmac<Sha256> {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::{
-        Mutex,
-        atomic::{AtomicUsize, Ordering},
-    };
+    use std::sync::atomic::{AtomicUsize, Ordering};
 
-    use axum::{
-        body::Body,
-        http::{HeaderMap, header},
-        response::Redirect,
-    };
+    use axum::{body::Body, http::header};
     use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
     use tokio::net::TcpListener;
 
@@ -244,21 +178,19 @@ mod tests {
 
     /// Reaches the local servers the tests run, whatever proxy the environment sets.
     async fn request(url: String) -> reqwest::Response {
-        let client = target::direct_client(false);
+        let client = reqwest::Client::builder().no_proxy().build().unwrap();
         client.get(url).send().await.unwrap()
     }
 
-    /// The proxy `new` makes, with smaller limits, and routed straight whatever proxy the environment sets.
-    fn made(allow_private_addresses: bool) -> ImageProxy {
-        let mut proxy = ImageProxy::new(KEY, allow_private_addresses).unwrap();
-        proxy.proxies = Arc::new(Matcher::builder().build());
-        proxy.limits = &SMALL;
-        proxy
-    }
-
-    /// A proxy that may reach the local servers.
+    /// A proxy that may reach the local servers, with smaller limits, and routed straight whatever proxy the
+    /// environment sets.
     async fn local_proxy() -> String {
-        serve(router(made(true))).await
+        let proxy = ImageProxy {
+            client: image::Client::straight(false),
+            limits: &SMALL,
+            ..ImageProxy::new(KEY, true).unwrap()
+        };
+        serve(router(proxy)).await
     }
 
     fn signed(proxy: &str, url: &str) -> String {
@@ -362,79 +294,10 @@ mod tests {
         assert!(!delivered);
     }
 
-    #[tokio::test]
-    async fn follows_redirects_asking_each_host_from_its_own_origin() {
-        let referers = Arc::new(Mutex::new(Vec::new()));
-        let recorded = referers.clone();
-        let target = Router::new().route(
-            "/image",
-            get(move |headers: HeaderMap| async move {
-                let referer = headers[header::REFERER].to_str().unwrap().to_string();
-                recorded.lock().unwrap().push(referer);
-                ([(header::CONTENT_TYPE, "image/png")], PNG)
-            }),
-        );
-        let target = serve(target).await;
-        let moved = format!("{target}/image");
-        let start = Router::new().route(
-            "/old",
-            get(move || async move { Redirect::temporary(&moved) }),
-        );
-        let start = serve(start).await;
-        let proxy = local_proxy().await;
-
-        let res = request(signed(&proxy, &format!("{start}/old"))).await;
-
-        assert_eq!(res.status(), 200);
-        assert_eq!(*referers.lock().unwrap(), [target]);
-    }
-
     #[test]
     fn refuses_keys_short_enough_to_guess() {
         assert!(ImageProxy::new("", false).is_err());
         assert!(ImageProxy::new(&KEY[..31], false).is_err());
         assert!(ImageProxy::new(KEY, false).is_ok());
-    }
-
-    #[tokio::test]
-    async fn fetches_straight_from_private_addresses_only_when_allowed() {
-        let (image, count) = upstream(PNG, "image/png").await;
-        let by_name = image.replace("127.0.0.1", "localhost");
-        let public_only = serve(router(made(false))).await;
-        let allowed = serve(router(made(true))).await;
-
-        let urls = [image, by_name];
-        for url in &urls {
-            let res = request(signed(&public_only, url)).await;
-            assert_eq!(res.status(), 502, "{url}");
-        }
-        assert_eq!(count.load(Ordering::Relaxed), 0);
-        for url in &urls {
-            let res = request(signed(&allowed, url)).await;
-            assert_eq!(res.status(), 200, "{url}");
-        }
-    }
-
-    #[tokio::test]
-    async fn leaves_targets_to_the_environment_proxy_and_checks_only_straight_ones() {
-        // A forward proxy that answers every request itself
-        let (forward, count) = upstream(PNG, "image/png").await;
-        let forward = forward
-            .replace("127.0.0.1", "localhost")
-            .replace("/image", "");
-        let proxied = reqwest::Client::builder()
-            .proxy(reqwest::Proxy::http(&forward).unwrap())
-            .build()
-            .unwrap();
-        let mut proxy = made(false);
-        proxy.proxied = proxied;
-        proxy.proxies = Arc::new(Matcher::builder().http(&forward).no("10.0.0.2").build());
-        let proxy = serve(router(proxy)).await;
-
-        let through = request(signed(&proxy, "http://10.0.0.1/image")).await;
-        assert_eq!(through.status(), 200);
-        let straight = request(signed(&proxy, "http://10.0.0.2/image")).await;
-        assert_eq!(straight.status(), 502);
-        assert_eq!(count.load(Ordering::Relaxed), 1);
     }
 }

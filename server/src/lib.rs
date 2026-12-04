@@ -7,6 +7,7 @@ pub mod fetch;
 mod html;
 mod icons;
 mod id;
+mod image;
 pub mod image_proxy;
 mod image_type;
 mod migration;

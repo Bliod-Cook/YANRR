@@ -1,6 +1,6 @@
-//! Keeps the proxy's own requests on the public internet. Signed URLs come from feeds, which may point anywhere, and
-//! the proxy must reach neither the machine it runs on nor the network behind it. Requests that go through the proxy
-//! the environment sets are that proxy's to allow or refuse, as its address is often a local one.
+//! Keeps requests for images on the public internet. Image URLs come from feeds, which may point anywhere, and must
+//! reach neither the machine asking for them nor the network behind it. Requests that go through the proxy the
+//! environment sets are that proxy's to allow or refuse, as its address is often a local one.
 
 use std::{
     error::Error,
