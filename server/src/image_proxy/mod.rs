@@ -169,11 +169,28 @@ impl ImageProxy {
     }
 }
 
+/// `{signature}/{url}` of `url` signed with `key`, as the routes take them.
+pub(crate) fn signed_path(key: &str, url: &str) -> String {
+    let signature = URL_SAFE_NO_PAD.encode(mac(key, url).finalize().into_bytes());
+    format!("{signature}/{}", URL_SAFE_NO_PAD.encode(url))
+}
+
 fn mac(key: &str, url: &str) -> Hmac<Sha256> {
     let mut mac =
         Hmac::<Sha256>::new_from_slice(key.as_bytes()).expect("HMAC takes keys of any size");
     mac.update(url.as_bytes());
     mac
+}
+
+#[cfg(test)]
+impl ImageProxy {
+    /// A proxy that may reach the local servers tests run, routed straight whatever proxy the environment sets.
+    pub(crate) fn local(key: &str) -> Self {
+        Self {
+            client: image::Client::straight(false),
+            ..Self::new(key, true).unwrap()
+        }
+    }
 }
 
 #[cfg(test)]
@@ -206,20 +223,17 @@ mod tests {
         client.get(url).send().await.unwrap()
     }
 
-    /// A proxy that may reach the local servers, with smaller limits, and routed straight whatever proxy the
-    /// environment sets.
+    /// A proxy that may reach the local servers, with smaller limits.
     async fn local_proxy() -> String {
         let proxy = ImageProxy {
-            client: image::Client::straight(false),
             limits: &SMALL,
-            ..ImageProxy::new(KEY, true).unwrap()
+            ..ImageProxy::local(KEY)
         };
         serve(router(proxy)).await
     }
 
     fn signed(proxy: &str, url: &str) -> String {
-        let signature = URL_SAFE_NO_PAD.encode(mac(KEY, url).finalize().into_bytes());
-        format!("{proxy}/{signature}/{}", URL_SAFE_NO_PAD.encode(url))
+        format!("{proxy}/{}", signed_path(KEY, url))
     }
 
     /// A server answering `body` at `/image` and counting the requests.

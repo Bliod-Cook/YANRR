@@ -3,7 +3,7 @@
 use std::time::Duration;
 
 use reqwest::Url;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use super::Client;
 use crate::{fetch::http, image_type};
@@ -15,7 +15,7 @@ const HEAD_MAX: usize = 512 << 10;
 /// The EXIF tag of how a picture is turned.
 const ORIENTATION: u32 = 0x0112;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Size {
     pub width: u32,
     pub height: u32,

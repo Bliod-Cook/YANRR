@@ -7,7 +7,7 @@ pub mod fetch;
 mod html;
 mod icons;
 mod id;
-mod image;
+pub mod image;
 pub mod image_proxy;
 mod image_type;
 mod migration;
@@ -42,6 +42,9 @@ pub struct AppState {
     pub rsshub: Arc<rsshub::Catalog>,
     pub push: Option<Arc<push::Fcm>>,
     pub search: Arc<search::Search>,
+    /// Measures the photos feeds leave unsized; tests go without, as their feeds name photos on hosts they must not
+    /// reach.
+    pub measurer: Option<fetch::measure::Measurer>,
 }
 
 impl FromRef<AppState> for Arc<Auth> {
@@ -67,14 +70,17 @@ pub async fn init(config: Config) -> Result<AppState, Box<dyn Error + Send + Syn
         .transpose()?
         .map(Arc::new);
     let search = Arc::new(search::Search::open(&config.search.dir, &db).await?);
+    let http = fetch::http_client();
+    let measurer = fetch::measure::Measurer::new(config.image_proxy.as_ref(), http.clone());
     Ok(AppState {
         db,
         auth,
         config: Arc::new(config),
-        http: fetch::http_client(),
+        http,
         rsshub: Arc::default(),
         push,
         search,
+        measurer: Some(measurer),
     })
 }
 

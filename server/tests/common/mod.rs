@@ -93,7 +93,9 @@ impl TestApp {
         config.search.dir = search.path().into();
         customize(&mut config);
 
-        let state = yanrr::init(config).await.unwrap();
+        let mut state = yanrr::init(config).await.unwrap();
+        // Feeds of tests name photos on hosts tests must not reach
+        state.measurer = None;
         let app = yanrr::router(state.clone());
         tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
 

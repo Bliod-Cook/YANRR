@@ -1,6 +1,7 @@
 pub(crate) mod html;
 pub(crate) mod http;
 pub(crate) mod language;
+pub mod measure;
 pub mod parse;
 pub mod readability;
 pub mod scheduler;
@@ -200,6 +201,7 @@ async fn insert(
     txn.commit().await?;
     state.search.wake();
     deliver::spawn(state, &stored.feed, stored.deliveries);
+    measure::spawn(state, &stored.entries);
     Ok(stored.feed)
 }
 
@@ -299,6 +301,7 @@ async fn refresh(
     txn.commit().await?;
     state.search.wake();
     deliver::spawn(state, &stored.feed, stored.deliveries);
+    measure::spawn(state, &stored.entries);
     Ok(())
 }
 
@@ -499,6 +502,8 @@ struct Stored {
     feed: feed::Model,
     actions: Vec<Action>,
     deliveries: Vec<Delivery>,
+    /// The entries it added, whose photos are measured once they are committed.
+    entries: Vec<entry::Model>,
 }
 
 /// Writes the feed's metadata and those of `entries` it has not stored, and hands these to its subscribers; run it
@@ -553,6 +558,7 @@ async fn store(
         feed,
         actions,
         deliveries,
+        entries: new,
     })
 }
 

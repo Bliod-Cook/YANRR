@@ -51,7 +51,8 @@ enabled = false
 # model = "gpt-5-mini"
 
 # The image proxy (optional) that apps may load images through, for hosts their network can't reach or that refuse
-# hotlinking. It runs as yanrr-image-proxy, which reads this table too.
+# hotlinking. YANRR also measures through it the photos that feeds give no size for, and measures them itself
+# without one. It runs as yanrr-image-proxy, which reads this table too.
 # [image_proxy]
 # The proxy's address as the apps reach it; https:// for the web app.
 # url = "https://img.example.com"

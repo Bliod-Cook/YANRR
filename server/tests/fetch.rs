@@ -18,11 +18,14 @@ use sea_orm::{
 use serde_json::{Value, json};
 use tracing::subscriber::DefaultGuard;
 use yanrr::{
+    AppState,
     entity::{blocked_entry, entry, feed, subscription, sync_action, unread},
     fetch::{
         self, FetchError,
+        measure::Measurer,
         scheduler::{self, Scheduler},
     },
+    image,
 };
 
 async fn followed_feeds(app: &TestApp, user_id: &str) -> Vec<i64> {
@@ -102,6 +105,44 @@ async fn add_feed_stores_entries_and_dedupes() {
         fetch::add_feed(&app.state, &spelled).await.unwrap().id,
         feed.id
     );
+}
+
+#[tokio::test]
+async fn photos_feeds_leave_unsized_are_measured_once_stored() {
+    let (app, fixtures) = (TestApp::spawn().await, Fixtures::spawn().await);
+    // Measuring from here, which may reach the fixtures
+    let state = AppState {
+        measurer: Some(Measurer::direct(image::Client::new(false))),
+        ..app.state.clone()
+    };
+    let png = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\0\x03\0\0\0\x02";
+    fixtures.set("/photo.png", Reply::Bytes(png.to_vec(), "image/png"));
+    let (photo, sized) = (fixtures.url("/photo.png"), fixtures.url("/sized.png"));
+    let rss = format!(
+        r#"<rss version="2.0"><channel><title>Photos</title><item><guid>1</guid><description><![CDATA[
+            <img src="{photo}"><img src="{sized}" width="10" height="20">
+        ]]></description></item></channel></rss>"#
+    );
+    fixtures.set("/feed", Reply::Body(rss));
+
+    let feed = fetch::add_feed(&state, &fixtures.url("/feed"))
+        .await
+        .unwrap();
+
+    let measured = json!([
+        { "url": photo, "type": "photo", "width": 3, "height": 2 },
+        { "url": sized, "type": "photo", "width": 10, "height": 20 },
+    ]);
+    let mut media = None;
+    for _ in 0..100 {
+        media = entries(&app, feed.id).await[0].media.clone();
+        if media.as_ref() == Some(&measured) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert_eq!(media, Some(measured));
+    assert!(fixtures.requests("/sized.png").is_empty());
 }
 
 /// Makes the database refuse entries whose guid is `unstorable`, as it does entries it cannot store.
