@@ -12,11 +12,11 @@
   },
   "dependencies": {
     "@egoist/tailwindcss-icons": "1.9.2",
-    "@iconify-json/logos": "1.2.14",
-    "@iconify-json/mingcute": "1.2.8",
-    "@iconify-json/simple-icons": "1.2.97",
+    "@iconify-json/logos": "1.2.21",
+    "@iconify-json/mingcute": "1.2.10",
+    "@iconify-json/simple-icons": "1.2.106",
     "@iconify/tools": "5.0.14",
-    "@iconify/utils": "3.1.7",
+    "@iconify/utils": "3.1.8",
     "@tailwindcss/typography": "0.5.20",
     "es-toolkit": "1.53.2",
     "tailwindcss-animate": "1.0.7",
@@ -26,8 +26,8 @@
     "tailwindcss-uikit-colors": "catalog:"
   },
   "devDependencies": {
-    "postcss": "8.5.33",
-    "postcss-js": "5.1.0",
+    "postcss": "8.5.34",
+    "postcss-js": "5.1.1",
     "tailwindcss": "4.3.5",
     "workspace-root": "3.3.1"
   }
