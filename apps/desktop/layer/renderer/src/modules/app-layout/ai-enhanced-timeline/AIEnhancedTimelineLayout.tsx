@@ -43,8 +43,11 @@ const AIIndicator = lazy(() =>
 const selectViewportWidth = ({ w }: { w: number }) => w
 
 const MIN_ENTRY_WIDTH = isSafari() ? 356 : 300
-const splitterTitlebarExtension =
-  "before:pointer-events-none before:absolute before:bottom-full before:left-0 before:h-[max(0px,calc(var(--fo-window-padding-top,0px)_-_10px))] before:w-px before:bg-border"
+const splitterTitlebarExtension = cn(
+  "[--splitter-titlebar-height:max(0px,calc(var(--fo-window-padding-top,0px)_-_10px))]",
+  "before:pointer-events-none before:absolute before:bottom-full before:left-0 before:h-[var(--splitter-titlebar-height)] before:w-px before:bg-border",
+  "after:pointer-events-none after:absolute after:inset-x-0 after:bottom-full after:h-[var(--splitter-titlebar-height)] after:bg-inherit",
+)
 
 const AIEnhancedTimelineLayoutImpl = ({ aiEnabled }: { aiEnabled: boolean }) => {
   const { view, entryId } = useRouteParamsSelector((state) => ({
