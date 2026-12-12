@@ -13,7 +13,12 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 
 import type { FollowAPI } from "../../api-contract"
 import { apiContext, queryClientContext } from "../../context"
-import { getEntriesListQueryKey, getEntriesQueryKey, useEntriesQuery } from "./hooks"
+import {
+  getEntriesListQueryKey,
+  getEntriesQueryKey,
+  refreshEntriesHead,
+  useEntriesQuery,
+} from "./hooks"
 
 vi.mock("@follow/database/db", async () =>
   (await import("@follow/database/test-db")).createTestDB(),
@@ -100,7 +105,11 @@ describe("useEntriesQuery against a server", () => {
   })
 
   const Probe = ({ feedId }: { feedId: string }) => {
-    result = useEntriesQuery({ feedId, view: FeedViewType.Articles, limit: 2 })
+    result = useEntriesQuery({
+      feedId,
+      view: feedId === "mobile-feed" ? undefined : FeedViewType.Articles,
+      limit: 2,
+    })
     return null
   }
 
@@ -125,6 +134,22 @@ describe("useEntriesQuery against a server", () => {
   }
 
   const fourEntries = [served("e0", 9), served("e1", 8), served("e2", 7), served("e3", 6)]
+
+  const refresh = async () => {
+    await act(async () => {
+      await refreshEntriesHead({ views: [FeedViewType.Articles, FeedViewType.All] })
+    })
+  }
+
+  it("sync updates active mobile feed without a view", async () => {
+    await listen([served("a", 8, 8, "mobile-feed")])
+    await show("mobile-feed")
+    expect(result?.entriesIds).toEqual(["a"])
+    server.state.entries.unshift(served("b", 9, 9, "mobile-feed"))
+    await refresh()
+
+    await until(() => expect(result?.entriesIds).toEqual(["b", "a"]))
+  })
 
   it("keys the cached list by what the key builders return", async () => {
     await listen(fourEntries)

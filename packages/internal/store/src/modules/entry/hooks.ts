@@ -212,7 +212,8 @@ export const refreshEntriesHead = async ({
       return (
         Array.isArray(queryKey) &&
         queryKey[0] === "entries" &&
-        views.includes(queryKey[3] as FeedViewType)
+        (views.includes(queryKey[3] as FeedViewType) ||
+          (queryKey[3] == null && !!(queryKey[1] || queryKey[2] || queryKey[5])))
       )
     },
   })
