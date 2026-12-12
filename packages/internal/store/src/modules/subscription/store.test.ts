@@ -14,7 +14,7 @@ import { transactionQueue } from "../../sync/transaction-queue"
 import { getFeedByIdOrUrl } from "../feed/getter"
 import { feedSyncServices, useFeedStore } from "../feed/store"
 import type { FeedModel } from "../feed/types"
-import { useUnreadStore } from "../unread/store"
+import { unreadActions, useUnreadStore } from "../unread/store"
 import {
   getCategoriesByViewSelector,
   getSortedGroupedSubscriptionSelector,
@@ -442,7 +442,22 @@ describe("subscriptionSyncService", () => {
     let syncId = 40
     mocks.deleteSubscriptions.mockImplementation(async () => ({ code: 0, lastSyncId: ++syncId }))
 
-    await subscriptionSyncService.unsubscribe(["feed1", "feed2"])
+    await unreadActions.upsertMany({ feed1: 12, feed2: 34 })
+    const updates = vi.fn()
+    const stop = useUnreadStore.subscribe(updates)
+    try {
+      await subscriptionSyncService.unsubscribe(["feed1", "feed2"])
+    } finally {
+      stop()
+    }
+    expect(updates).toHaveBeenCalledTimes(1)
+    expect(useUnreadStore.getState().data).toMatchObject({ feed1: 0, feed2: 0 })
+    expect(await UnreadService.getUnreadAll()).toEqual(
+      expect.arrayContaining([
+        { id: "feed1", count: 0 },
+        { id: "feed2", count: 0 },
+      ]),
+    )
 
     expect(mocks.deleteSubscriptions.mock.calls).toEqual([[{ feedIdList: ["feed1", "feed2"] }]])
     const state = useSubscriptionStore.getState()

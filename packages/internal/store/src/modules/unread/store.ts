@@ -571,11 +571,10 @@ class UnreadActions implements Hydratable {
     await tx.run()
   }
 
-  async updateById(id: FeedIdOrInboxHandle | undefined | null, count: number) {
-    if (!id) return
-    if ((this.confirmed[id] ?? 0) === count && (useUnreadStore.getState().data[id] ?? 0) === count)
-      return
-    await this.upsertMany([{ id, count }])
+  async clearCounts(ids: FeedIdOrInboxHandle[]) {
+    const current = useUnreadStore.getState().data
+    const changed = ids.filter((id) => this.confirmed[id] || current[id])
+    if (changed.length) await this.upsertMany(changed.map((id) => ({ id, count: 0 })))
   }
 }
 

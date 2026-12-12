@@ -508,16 +508,16 @@ class SubscriptionSyncService {
       }
     }
     const unfollowed = failed
-      ? subscriptionList.filter((subscription) => !requested.includes(subscription))
+      ? subscriptionList.filter(
+          (subscription) => subscription.type !== "feed" || !subscription.feedId,
+        )
       : subscriptionList
 
     if (unfollowed.length > 0) {
       await SubscriptionService.delete(unfollowed.map((i) => buildSubscriptionDbId(i)))
       invalidateViews(...unfollowed.map((i) => i.view))
 
-      for (const subscription of unfollowed) {
-        if (subscription.type === "feed") await unreadActions.updateById(subscription.feedId, 0)
-      }
+      if (!failed) await unreadActions.clearCounts(requested.map((s) => s.feedId!))
     }
 
     if (failed) throw requestError
