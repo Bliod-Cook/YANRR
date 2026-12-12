@@ -231,34 +231,56 @@ pub fn highlight(
     content: Option<&str>,
     query: &[Token],
 ) -> Highlight {
+    checked_highlight(title, description, content, query, false)
+        .expect("unchecked highlights always exist")
+}
+
+/// For a candidate that needs verification, require every term across all three fields.
+/// A personalized title or snippet may legitimately lack terms after rewriting.
+pub(super) fn checked_highlight(
+    title: Option<&str>,
+    description: Option<&str>,
+    content: Option<&str>,
+    query: &[Token],
+    verify: bool,
+) -> Option<Highlight> {
     let title = title.unwrap_or_default();
     let in_title = hits(title, query);
-    let lacking: Vec<&Token> = query
+    let mut missing: Vec<_> = query
         .iter()
         .filter(|token| !in_title.iter().any(|(_, found)| found == token))
         .collect();
-    let snippet_of = |text: String| {
-        let found = hits(&text, query);
-        let anchor = found
-            .iter()
-            .find(|(_, token)| lacking.contains(token))?
-            .0
-            .start;
-        let ranges: Vec<_> = found.into_iter().map(|(range, _)| range).collect();
-        Some(snippet(&text, &ranges, anchor))
-    };
-    let snippet = if lacking.is_empty() {
-        None
-    } else {
-        // The description is usually the start of the content, which takes longer to read.
-        description
-            .and_then(|description| snippet_of(collapsed(description)))
-            .or_else(|| content.and_then(|content| snippet_of(collapsed(&visible(content)))))
-    };
-    Highlight {
-        title: marked(title, in_title.into_iter().map(|(range, _)| range)),
-        snippet,
+    let mut excerpt = None;
+    if !missing.is_empty() {
+        let fields = description
+            .into_iter()
+            .map(collapsed)
+            .chain(content.into_iter().map(|html| collapsed(&visible(html))));
+        for field in fields {
+            let found = hits(&field, query);
+            if excerpt.is_none()
+                && let Some((range, _)) = found.iter().find(|(_, token)| missing.contains(token))
+            {
+                let anchor = range.start;
+                let ranges: Vec<_> = found.iter().map(|(range, _)| range.clone()).collect();
+                excerpt = Some(snippet(&field, &ranges, anchor));
+                if !verify {
+                    break;
+                }
+            }
+            missing.retain(|token| !found.iter().any(|(_, hit)| hit == token));
+            if missing.is_empty() {
+                break;
+            }
+        }
     }
+    if verify && (query.is_empty() || !missing.is_empty()) {
+        return None;
+    }
+    Some(Highlight {
+        title: marked(title, in_title.into_iter().map(|(range, _)| range)),
+        snippet: excerpt,
+    })
 }
 
 /// A search term: a run of CJK characters, matched as a substring, or a word, matched whole or, from three
@@ -312,6 +334,7 @@ pub fn query(text: &str) -> Vec<Token> {
 }
 
 /// Whether `document` has every term of `query`.
+#[cfg(test)]
 pub fn matches(document: &Document, query: &[Token]) -> bool {
     !query.is_empty()
         && query.iter().all(|token| match token {
@@ -389,6 +412,11 @@ mod tests {
         ];
         for (content, text, expected) in cases {
             assert_eq!(
+                checked_highlight(None, None, Some(content), &query(text), true).is_some(),
+                expected,
+                "verification: {content:?} / {text:?}"
+            );
+            assert_eq!(
                 body_matches(content, text),
                 expected,
                 "{content:?} / {text:?}"
@@ -450,6 +478,22 @@ mod tests {
             assert_eq!(&title_marks(title, text), marked, "{title:?} / {text:?}");
         }
         assert_eq!(highlight(None, None, None, &query("go")).title, [""]);
+    }
+
+    #[test]
+    fn verification_checks_every_field_even_after_finding_a_snippet() {
+        let title = Some("Rust");
+        let description = Some("量子计算");
+        let terms = query("rust 量子计算 人工智能");
+        for body in ["人工<b>智能</b>", "人工智，工智能", ""] {
+            let content = Some(body);
+            let expected = matches(&document(title, description, content), &terms)
+                .then(|| highlight(title, description, content, &terms));
+            assert_eq!(
+                checked_highlight(title, description, content, &terms, true),
+                expected
+            );
+        }
     }
 
     #[test]

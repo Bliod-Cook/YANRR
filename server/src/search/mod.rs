@@ -156,6 +156,7 @@ pub async fn find(
             return Ok(Vec::new());
         }
     }
+    let mut candidates = Vec::new();
     let mut found = Vec::new();
     loop {
         let (query, searcher) = (plan.clone(), searcher.clone());
@@ -165,24 +166,27 @@ pub async fn find(
         cursor = Some(*last);
         let ids: Vec<i64> = keys.iter().map(|key| key.id as i64).collect();
         let readable = scope.readable(db, user_id, &ids).await?;
-        let candidates: Vec<i64> = ids.into_iter().filter(|id| readable.contains(id)).collect();
+        candidates.extend(ids.into_iter().filter(|id| readable.contains(id)));
         if plan.verify {
-            // Only as many texts as could still fill the page are read at a time.
+            // Verify in page-sized batches and keep the highlights of confirmed hits.
             let mut rest = candidates.as_slice();
             while !rest.is_empty() && found.len() < limit {
                 let (next, after) = rest.split_at((limit - found.len()).min(rest.len()));
-                found.extend(matching(db, next, &tokens).await?);
+                found.extend(highlighted(db, next, &tokens, true).await?);
                 rest = after;
             }
-        } else {
-            found.extend(candidates);
+            candidates.clear();
         }
-        if found.len() >= limit || keys.len() < CANDIDATES {
+        if found.len() + candidates.len() >= limit || keys.len() < CANDIDATES {
             break;
         }
     }
-    found.truncate(limit);
-    highlighted(db, found, &tokens).await
+    if candidates.is_empty() {
+        Ok(found)
+    } else {
+        candidates.truncate(limit);
+        highlighted(db, &candidates, &tokens, false).await
+    }
 }
 
 /// The texts of the entries `ids`, those still there.
@@ -195,51 +199,34 @@ async fn texts(db: &impl ConnectionTrait, ids: &[i64]) -> Result<Vec<Row>, DbErr
     Row::find_by_statement(statement).all(db).await
 }
 
-/// Of `ids`, in their order, the entries whose text has every term of `tokens`.
-async fn matching(
+/// Highlights in candidate order, skipping vanished entries and any false positives.
+async fn highlighted(
     db: &DatabaseConnection,
     ids: &[i64],
     tokens: &[text::Token],
-) -> Result<Vec<i64>, Box<dyn Error + Send + Sync>> {
-    let rows = texts(db, ids).await?;
-    let tokens = tokens.to_vec();
-    let matched: HashSet<i64> = tokio::task::spawn_blocking(move || {
-        rows.iter()
-            .filter(|row| text::matches(&row.document(), &tokens))
-            .map(|row| row.id)
-            .collect()
-    })
-    .await?;
-    Ok(ids
-        .iter()
-        .copied()
-        .filter(|id| matched.contains(id))
-        .collect())
-}
-
-/// Of `ids`, in their order, the entries still there with where `tokens` are in them.
-async fn highlighted(
-    db: &DatabaseConnection,
-    ids: Vec<i64>,
-    tokens: &[text::Token],
+    verify: bool,
 ) -> Result<Vec<Found>, Box<dyn Error + Send + Sync>> {
-    let rows = texts(db, &ids).await?;
+    let rows = texts(db, ids).await?;
     let tokens = tokens.to_vec();
     // Entries in parallel: some have long content to read.
     let mut highlights: HashMap<i64, Highlight> = tokio::task::spawn_blocking(move || {
         rows.into_par_iter()
-            .map(|row| {
-                let (title, description) = (row.title.as_deref(), row.description.as_deref());
-                let highlight =
-                    text::highlight(title, description, row.content.as_deref(), &tokens);
-                (row.id, highlight)
+            .filter_map(|row| {
+                let highlight = text::checked_highlight(
+                    row.title.as_deref(),
+                    row.description.as_deref(),
+                    row.content.as_deref(),
+                    &tokens,
+                    verify,
+                )?;
+                Some((row.id, highlight))
             })
             .collect()
     })
     .await?;
     Ok(ids
-        .into_iter()
-        .filter_map(|id| {
+        .iter()
+        .filter_map(|&id| {
             Some(Found {
                 id,
                 highlight: highlights.remove(&id)?,
