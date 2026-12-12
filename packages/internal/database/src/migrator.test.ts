@@ -1,3 +1,7 @@
+/// <reference types="node" />
+import { mkdtempSync, rmSync } from "node:fs"
+import { tmpdir } from "node:os"
+
 import { sql } from "drizzle-orm"
 import { describe, expect, it } from "vitest"
 
@@ -17,6 +21,22 @@ const tables = async (connection: Connection) =>
   )
 
 describe("migrate", () => {
+  it("lets two tabs migrate the same database concurrently", async () => {
+    const dir = mkdtempSync(`${tmpdir()}/yanrr-migrate-`)
+    const a = openTestDB(`${dir}/file.db`),
+      b = openTestDB(`${dir}/file.db`)
+    try {
+      const config = migrations("CREATE TABLE articles (id INTEGER)")
+      const results = await Promise.allSettled([migrate(a, config), migrate(b, config)])
+
+      expect(results.map((r) => r.status)).toEqual(["fulfilled", "fulfilled"])
+    } finally {
+      await a.close()
+      await b.close()
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
   it("applies each migration once", async () => {
     const connection = openTestDB()
 

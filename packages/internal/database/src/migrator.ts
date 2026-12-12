@@ -35,6 +35,11 @@ export async function migrate(
     if (!query) throw new Error(`Missing migration: ${tag}`)
 
     await withTransaction(async (tx) => {
+      // Another tab may have migrated while this one waited for the write lock.
+      const [applied] = await tx.values(
+        sql`SELECT 1 FROM "__drizzle_migrations" WHERE created_at >= ${when} LIMIT 1`,
+      )
+      if (applied) return
       for (const statement of query.split("--> statement-breakpoint")) {
         if (statement.trim()) await tx.run(sql.raw(statement))
       }
