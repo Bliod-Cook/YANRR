@@ -98,6 +98,7 @@ impl Params {
 #[derive(Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Scope {
+    read: Option<bool>,
     view: Option<i16>,
     feed_id: Option<String>,
     feed_id_list: Option<Vec<String>>,
@@ -107,6 +108,14 @@ pub struct Scope {
 }
 
 impl Scope {
+    fn filter_read(&self, sql: &mut String, read: &str) {
+        match self.read {
+            Some(false) => *sql += &format!(" AND NOT ({read})"),
+            Some(true) => *sql += &format!(" AND ({read})"),
+            None => {}
+        }
+    }
+
     fn is_collection(&self) -> bool {
         self.is_collection == Some(true)
     }
@@ -241,15 +250,17 @@ impl search::Scope for Scope {
                 self.inbox_condition(&mut params),
             ),
         };
-        let selects: Vec<String> = [(TIMELINE, feeds), (INBOX_TIMELINE, inboxes)]
-            .into_iter()
-            .filter_map(|(from, condition)| {
-                Some(format!(
-                    "SELECT e.id {from} WHERE e.id = ANY($2) AND {}",
-                    condition?
-                ))
-            })
-            .collect();
+        let selects: Vec<String> = [
+            (TIMELINE, feeds, "u.entry_id IS NULL"),
+            (INBOX_TIMELINE, inboxes, "e.read"),
+        ]
+        .into_iter()
+        .filter_map(|(from, condition, read)| {
+            let mut sql = format!("SELECT e.id {from} WHERE e.id = ANY($2) AND {}", condition?);
+            self.filter_read(&mut sql, read);
+            Some(sql)
+        })
+        .collect();
         let ids: Vec<i64> = column(db, selects.join(" UNION ALL "), params, "id").await?;
         Ok(ids.into_iter().collect())
     }
@@ -275,7 +286,6 @@ pub(super) async fn column<T: TryGetable>(
 pub struct TimelineBody {
     #[serde(flatten)]
     scope: Scope,
-    read: Option<bool>,
     limit: Option<u64>,
     published_after: Option<DateTime<Utc>>,
     published_before: Option<DateTime<Utc>>,
@@ -309,11 +319,7 @@ impl TimelineBody {
                 None => format!(" AND {time} {op} {cursor}"),
             };
         }
-        match self.read {
-            Some(false) => *sql += &format!(" AND NOT ({read})"),
-            Some(true) => *sql += &format!(" AND ({read})"),
-            None => {}
-        }
+        self.scope.filter_read(sql, read);
         let order = if self.is_ascending() { "ASC" } else { "DESC" };
         *sql += &format!(" ORDER BY {time} {order}, e.id {order} LIMIT {limit}");
     }

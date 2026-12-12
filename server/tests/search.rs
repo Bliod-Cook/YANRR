@@ -224,6 +224,20 @@ async fn a_search_covers_what_the_user_may_read() {
         titles(&found),
         BTreeSet::from(["Rust hidden", "Rust in my inbox", "Rust mine"])
     );
+    for row in &found {
+        let inbox = row["entries"]["title"] == "Rust in my inbox";
+        if inbox || row["entries"]["title"] == "Rust mine" {
+            let mark = json!({"entryIds":[row["entries"]["id"]], "isInbox":inbox});
+            assert!(app.post("/api/reads", mark).await.status().is_success());
+        }
+    }
+    let read = search(&app, json!({"keyword":"rust", "read":true})).await;
+    assert_eq!(
+        titles(&read),
+        BTreeSet::from(["Rust mine", "Rust in my inbox"])
+    );
+    let unread = search(&app, json!({"keyword":"rust", "read":false, "limit":1})).await;
+    assert_eq!(titles(&unread), BTreeSet::from(["Rust hidden"]));
 }
 
 #[tokio::test]
