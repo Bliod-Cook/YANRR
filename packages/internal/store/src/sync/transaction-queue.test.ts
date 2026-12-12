@@ -117,6 +117,22 @@ describe("transactionQueue", () => {
     vi.useRealTimers()
   })
 
+  it("never sends a change that failed to reach the outbox", async () => {
+    const kind = createCounterKind()
+    const write = vi
+      .spyOn(SyncTransactionService, "insert")
+      .mockRejectedValueOnce(new Error("full"))
+    try {
+      await expect(transactionQueue.enqueue(kind, { key: "a", delta: 1 })).rejects.toThrow("full")
+      await transactionQueue.flush()
+      expect(counters.a).toBe(0)
+      expect(transactionQueue.getPendingCount()).toBe(0)
+      expect(kind.execute).not.toHaveBeenCalled()
+    } finally {
+      write.mockRestore()
+    }
+  })
+
   it("applies optimistically, records the intent, then sends and persists it", async () => {
     const kind = createCounterKind()
 

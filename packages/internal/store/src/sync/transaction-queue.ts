@@ -130,6 +130,7 @@ export type TransactionSettledListener = (event: TransactionSettledEvent) => voi
 
 interface QueuedTransaction<P = unknown> extends TransactionRecord<P> {
   definition: TransactionKind<P, ServerSuccess>
+  writing?: boolean
   settled: Promise<void>
   resolve: () => void
   reject: (error: unknown) => void
@@ -237,6 +238,7 @@ class TransactionQueue {
       Date.now(),
       getLocalDataOwner(),
     )
+    record.writing = true
     // Queued first, so the effects derived from the queue, such as unread counts, include it.
     this.queued.push(record)
     this.touch()
@@ -256,8 +258,15 @@ class TransactionQueue {
         userId: record.userId,
       })
     } catch (error) {
-      console.error("[transaction-queue] failed to persist transaction to the outbox", error)
+      if (this.isStillQueued([record])) {
+        this.removeFromQueue([record])
+        record.reject(error)
+        if (this.queued.length) this.scheduleFlush()
+        await definition.rollback(payload)
+      }
+      throw error
     }
+    record.writing = false
 
     this.paused = false
     this.scheduleFlush()
@@ -321,7 +330,13 @@ class TransactionQueue {
     this.clearFlushTimer()
     this.flushing = this.runFlush().finally(() => {
       this.flushing = null
-      if (this.queued.length > 0 && !this.retryTimer && !this.paused && isOnline()) {
+      if (
+        this.queued.length > 0 &&
+        !this.queued[0]?.writing &&
+        !this.retryTimer &&
+        !this.paused &&
+        isOnline()
+      ) {
         this.scheduleFlush()
       }
       this.notifyIdleWaiters()
@@ -524,7 +539,7 @@ class TransactionQueue {
       }
       // The queue may have been cleared while the session endpoint answered.
       const head = this.queued[0]
-      if (!head) return
+      if (!head || head.writing) return
       const owner = this.ownerOf(head)
       if (
         sessionUserId !== null &&
@@ -591,7 +606,8 @@ class TransactionQueue {
     const owner = this.ownerOf(head)
     for (let index = 1; index < this.queued.length && batch.length < maxBatchSize; index++) {
       const candidate = this.queued[index]!
-      if (candidate.kind !== head.kind || batchKey(candidate.payload) !== key) break
+      if (candidate.writing || candidate.kind !== head.kind || batchKey(candidate.payload) !== key)
+        break
       if (this.ownerOf(candidate) !== owner) break
       batch.push(candidate)
     }
