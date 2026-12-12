@@ -1,7 +1,8 @@
-import type { FeedViewType } from "@follow/constants"
+import { FeedViewType } from "@follow/constants"
 
 import { createSingleArgGetter, createStaticGetter } from "../../lib/helper"
 import { useSubscriptionStore } from "../subscription/store"
+import { getInboxStoreId } from "../subscription/utils"
 import { useEntryStore } from "./store"
 
 export const getEntry = (id: string) => {
@@ -30,6 +31,12 @@ export const getEntryIdsByViewSelector = (state: StateType) => (view: FeedViewTy
   for (const feedId of feedIdByView[view] ?? []) {
     if (data[feedId]?.hideFromTimeline) continue
     for (const id of state.entryIdByFeed[feedId] ?? []) ids.push(id)
+  }
+  if (view === FeedViewType.All || view === FeedViewType.Articles) {
+    for (const [inbox, messages] of Object.entries(state.entryIdByInbox)) {
+      if (!data[getInboxStoreId(inbox)]) continue
+      for (const id of messages) ids.push(id)
+    }
   }
   return ids.sort(sortEntryIdsByPublishDate)
 }

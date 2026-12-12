@@ -443,6 +443,14 @@ describe("syncEngine", () => {
     expect(getEntryIdsByView(FeedViewType.Audios)).toContain("entry1")
   })
 
+  it("lists inbox entries in the offline Articles view", async () => {
+    const { getEntryIdsByView } = await import("../modules/entry/getter")
+    await follow({ ...feedSubscription("news"), feedId: null, inboxId: "news", type: "inbox" })
+    await seedEntries({ ...createEntry("in1", "news"), inboxHandle: "news" })
+
+    expect(getEntryIdsByView(FeedViewType.Articles)).toContain("in1")
+  })
+
   it("bootstraps on the first pull and stores the server's sync id", async () => {
     stateMock.mockResolvedValue({ code: 0, data: { lastSyncId: 42 } })
     readsGetMock.mockResolvedValue({ code: 0, data: { "feed-1": 3 }, lastSyncId: 42 })
