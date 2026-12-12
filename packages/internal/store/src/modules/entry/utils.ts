@@ -162,6 +162,7 @@ export const mergeEntriesHead = <TPage extends EntriesPageLike, TParam>(
 ): LoadedEntriesPages<TPage, TParam> | undefined => {
   if (!current || current.pages.length === 0) return current
 
+  if (head.isEnd) return { pages: [head], pageParams: [current.pageParams[0] as TParam] }
   const headIds = getPageEntryIds(head)
   const headIdSet = new Set(headIds)
   const loadedIds = current.pages.flatMap((page) => getPageEntryIds(page))

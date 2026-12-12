@@ -151,6 +151,16 @@ describe("useEntriesQuery against a server", () => {
     await until(() => expect(result?.entriesIds).toEqual(["b", "a"]))
   })
 
+  it("refresh forgets rows past a short page", async () => {
+    await listen(fourEntries)
+    await show()
+    await loadNextPage()
+    server.state.entries = [fourEntries[0]!]
+    await refresh()
+
+    await until(() => expect(result?.entriesIds).toEqual(["e0"]))
+  })
+
   it("keys the cached list by what the key builders return", async () => {
     await listen(fourEntries)
     await show()
