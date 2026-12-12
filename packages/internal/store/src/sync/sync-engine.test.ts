@@ -325,6 +325,32 @@ describe("syncEngine", () => {
     expect(visibleWhilePending).toBeDefined()
   })
 
+  it("marks collection queries stale after remote star", async () => {
+    await seedCursor(20)
+    deltaMock.mockResolvedValue(
+      deltaResponse([
+        createAction({
+          id: 21,
+          model: "collection",
+          modelId: "entry1",
+          action: "I",
+          data: {
+            entryId: "entry1",
+            feedId: "feed-1",
+            view: FeedViewType.Articles,
+            createdAt: "2026-09-16T00:00:00.000Z",
+          },
+        }),
+      ]),
+    )
+    await syncEngine.pull("interval")
+    expect(useCollectionStore.getState().collections.entry1).toBeDefined()
+
+    expect(invalidateEntriesQueryMock).toHaveBeenCalledWith(
+      expect.objectContaining({ collection: true }),
+    )
+  })
+
   it("bootstraps on the first pull and stores the server's sync id", async () => {
     stateMock.mockResolvedValue({ code: 0, data: { lastSyncId: 42 } })
     readsGetMock.mockResolvedValue({ code: 0, data: { "feed-1": 3 }, lastSyncId: 42 })

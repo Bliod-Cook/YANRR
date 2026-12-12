@@ -86,6 +86,7 @@ type SubscriptionSyncPayload = Parameters<typeof apiMorph.toSubscription>[0][num
 
 interface PullSummary {
   /** An action changed unread counters in a way only a recount can resolve. */
+  refreshCollections: boolean
   refreshUnread: boolean
   /** Views whose timelines changed structurally: a subscription moved. */
   invalidateViews: Set<FeedViewType>
@@ -96,6 +97,7 @@ interface PullSummary {
 }
 
 const createPullSummary = (): PullSummary => ({
+  refreshCollections: false,
   refreshUnread: false,
   invalidateViews: new Set(),
   newEntryViews: new Set(),
@@ -508,6 +510,7 @@ class SyncEngine {
 
     // Lists whose subscriptions changed fetch their first page when they are entered next;
     // fetching every loaded page now would also jump them to the top.
+    if (summary.refreshCollections) void invalidateEntriesQuery({ collection: true })
     if (summary.invalidateViews.size > 0) {
       void invalidateEntriesQuery({ views: Array.from(summary.invalidateViews), refetch: false })
     }
@@ -666,6 +669,7 @@ class SyncEngine {
       }
       case "collection": {
         await this.applyCollectionAction(action)
+        summary.refreshCollections = true
         return
       }
       case "timeline": {
