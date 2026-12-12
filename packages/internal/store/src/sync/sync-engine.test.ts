@@ -181,10 +181,13 @@ describe("syncEngine", () => {
   const subscriptionsGetMock = vi.fn()
   const readsGetMock = vi.fn()
 
-  const provideApi = (extra: { reads?: object; subscriptions?: object } = {}) =>
+  const provideApi = (
+    extra: { reads?: object; subscriptions?: object; collections?: object } = {},
+  ) =>
     apiContext.provide({
       subscriptions: { get: subscriptionsGetMock, ...extra.subscriptions },
       reads: { get: readsGetMock, ...extra.reads },
+      collections: extra.collections,
     } as unknown as FollowAPI)
 
   beforeEach(async () => {
@@ -291,6 +294,35 @@ describe("syncEngine", () => {
     } finally {
       unregister()
     }
+  })
+
+  it("protects a pending local star when an older remote deletion arrives", async () => {
+    const { collectionSyncService } = await import("../modules/collection/store")
+    await seedCursor(20)
+    await seedEntries(createEntry("entry1", "feed-1"))
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    const post = vi.fn(async () => {
+      await gate
+      return { code: 0, lastSyncId: 22 }
+    })
+    provideApi({ collections: { post } })
+    await collectionSyncService.starEntry({ entryId: "entry1", view: FeedViewType.Articles })
+    const sending = transactionQueue.flush()
+    await vi.waitFor(() => expect(post).toHaveBeenCalledOnce())
+    expect(useCollectionStore.getState().collections.entry1).toBeDefined()
+    deltaMock.mockResolvedValue(
+      deltaResponse([
+        createAction({ id: 21, model: "collection", modelId: "entry1", action: "D" }),
+      ]),
+    )
+    await syncEngine.pull("interval")
+    const visibleWhilePending = useCollectionStore.getState().collections.entry1
+    release()
+    await sending
+    expect(visibleWhilePending).toBeDefined()
   })
 
   it("bootstraps on the first pull and stores the server's sync id", async () => {

@@ -30,7 +30,7 @@ import { whoami } from "../modules/user/getters"
 import { useUserStore } from "../modules/user/store"
 import { apiMorph } from "../morph/api"
 import { getSyncModelHandler, getSyncModelHandlers } from "./model-registry"
-import { entryReadOverlayKey } from "./overlay-keys"
+import { collectionOverlayKey, entryReadOverlayKey } from "./overlay-keys"
 import { setServerClockOffset } from "./server-clock"
 import { registerSyncEngine, setSyncEngineActive, setSyncEngineBootstrapping } from "./sync-status"
 import { isNavigatorOnline, transactionQueue } from "./transaction-queue"
@@ -760,6 +760,7 @@ class SyncEngine {
 
   private async applyCollectionAction(action: SyncAction) {
     if (!action.modelId) return
+    if (transactionQueue.getOverlays(action.id).has(collectionOverlayKey(action.modelId))) return
 
     if (action.action === "I") {
       if (!isRecord(action.data)) return
