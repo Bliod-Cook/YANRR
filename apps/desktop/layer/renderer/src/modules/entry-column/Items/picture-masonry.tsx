@@ -230,7 +230,8 @@ export const PictureMasonry: FC<MasonryProps> = (props) => {
             if (
               entry.isIntersecting &&
               entry.intersectionRatio >= 0.8 &&
-              entry.boundingClientRect.top >= entry.rootBounds!.top
+              entry.rootBounds &&
+              entry.boundingClientRect.top >= entry.rootBounds.top
             ) {
               entryIds.push((entry.target as HTMLDivElement).dataset.entryId as string)
             }
@@ -241,7 +242,7 @@ export const PictureMasonry: FC<MasonryProps> = (props) => {
       },
       {
         rootMargin: "0px",
-        threshold: [0, 1],
+        threshold: renderMarkRead ? [0, 0.8, 1] : [0, 1],
         root: scrollElement,
       },
     )
