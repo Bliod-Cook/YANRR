@@ -44,11 +44,17 @@ test.beforeEach(async ({ page }) => {
     .click()
   await expect(action(page, "Share")).toBeVisible({ timeout: 30_000 })
   // The modal springs open, and the tests compare positions
+  const positions = () =>
+    Promise.all(
+      ["Star / UnStar", "Readability", "Share", "View Source Content", "Export as PDF"].map(
+        (label) => center(action(page, label)),
+      ),
+    )
   await expect(async () => {
-    const share = await center(action(page, "Share"))
+    const start = await positions()
     await page.waitForTimeout(100)
-    expect(await center(action(page, "Share"))).toEqual(share)
-  }).toPass()
+    expect(await positions()).toEqual(start)
+  }).toPass({ timeout: 10000 })
 })
 
 test("previews a move within Quick Actions past an action that is not shown", async ({ page }) => {
