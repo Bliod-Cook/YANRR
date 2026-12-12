@@ -96,15 +96,6 @@ describe("entrySyncServices.fetchEntries", () => {
 
     useEntryStore.setState({
       data: {},
-      entryIdByView: {
-        [FeedViewType.All]: new Set(),
-        [FeedViewType.Articles]: new Set(),
-        [FeedViewType.Audios]: new Set(),
-        [FeedViewType.Notifications]: new Set(),
-        [FeedViewType.Pictures]: new Set(),
-        [FeedViewType.SocialMedia]: new Set(),
-        [FeedViewType.Videos]: new Set(),
-      },
       entryIdByFeed: {},
       entryIdByInbox: {},
       entryIdSet: new Set(),

@@ -1,7 +1,7 @@
 import type { FeedViewType } from "@follow/constants"
 
 import { createSingleArgGetter, createStaticGetter } from "../../lib/helper"
-import { getSubscriptionByEntryId } from "../subscription/getter"
+import { useSubscriptionStore } from "../subscription/store"
 import { useEntryStore } from "./store"
 
 export const getEntry = (id: string) => {
@@ -25,11 +25,13 @@ export const getHasEntrySelector = (state: StateType) => (id: string) => {
 }
 
 export const getEntryIdsByViewSelector = (state: StateType) => (view: FeedViewType) => {
-  const ids = state.entryIdByView[view]
-  if (!ids) return null
-  return Array.from(ids)
-    .filter((id) => !getSubscriptionByEntryId(id)?.hideFromTimeline)
-    .sort((a, b) => sortEntryIdsByPublishDate(a, b))
+  const { feedIdByView, data } = useSubscriptionStore.getState()
+  const ids: string[] = []
+  for (const feedId of feedIdByView[view] ?? []) {
+    if (data[feedId]?.hideFromTimeline) continue
+    for (const id of state.entryIdByFeed[feedId] ?? []) ids.push(id)
+  }
+  return ids.sort(sortEntryIdsByPublishDate)
 }
 
 export const getEntryIdsByFeedIdSelector =

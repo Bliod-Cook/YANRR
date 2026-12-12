@@ -15,7 +15,6 @@ import { transactionQueue } from "../../sync/transaction-queue"
 import { collectionActions } from "../collection/store"
 import { clearAllFeedUnreadDirty, clearFeedUnreadDirty } from "../feed/hooks"
 import { feedActions } from "../feed/store"
-import { getSubscriptionById } from "../subscription/getter"
 import type {
   FeedIdOrInboxHandle,
   InsertedBeforeTimeRangeFilter,
@@ -36,7 +35,6 @@ type InboxId = string
 
 interface EntryState {
   data: Record<EntryId, EntryModel>
-  entryIdByView: Record<FeedViewType, Set<EntryId>>
   entryIdByFeed: Record<FeedId, Set<EntryId>>
   entryIdByInbox: Record<InboxId, Set<EntryId>>
   entryIdSet: Set<EntryId>
@@ -44,15 +42,6 @@ interface EntryState {
 
 const defaultState: EntryState = {
   data: {},
-  entryIdByView: {
-    [FeedViewType.All]: new Set(),
-    [FeedViewType.Articles]: new Set(),
-    [FeedViewType.Audios]: new Set(),
-    [FeedViewType.Notifications]: new Set(),
-    [FeedViewType.Pictures]: new Set(),
-    [FeedViewType.SocialMedia]: new Set(),
-    [FeedViewType.Videos]: new Set(),
-  },
   entryIdByFeed: {},
   entryIdByInbox: {},
   entryIdSet: new Set(),
@@ -72,26 +61,6 @@ class EntryActions implements Hydratable {
   getFlattenMapEntries() {
     const state = get()
     return state.data
-  }
-
-  private addEntryIdToView({
-    draft,
-    feedId,
-    entryId,
-  }: {
-    draft: EntryState
-    feedId?: FeedId | null
-    entryId: EntryId
-  }) {
-    if (!feedId) return
-
-    const subscription = getSubscriptionById(feedId)
-    if (!subscription?.hideFromTimeline) {
-      if (typeof subscription?.view === "number") {
-        draft.entryIdByView[subscription.view]?.add(entryId)
-      }
-      draft.entryIdByView[FeedViewType.All]!.add(entryId)
-    }
   }
 
   private addEntryIdToFeed({
@@ -172,12 +141,6 @@ class EntryActions implements Hydratable {
             entryId: nextEntry.id,
           })
         }
-
-        this.addEntryIdToView({
-          draft,
-          feedId,
-          entryId: nextEntry.id,
-        })
       }
     })
   }
@@ -366,13 +329,6 @@ class EntryActions implements Hydratable {
     })
   }
 
-  resetByView({ view, entries }: { view?: FeedViewType; entries: EntryModel[] }) {
-    if (view === undefined) return
-    immerSet((draft) => {
-      draft.entryIdByView[view] = new Set(entries.map((e) => e.id))
-    })
-  }
-
   resetByFeed({ feedId, entries }: { feedId?: FeedId; entries: EntryModel[] }) {
     if (!feedId) return
     immerSet((draft) => {
@@ -392,7 +348,6 @@ class EntryActions implements Hydratable {
       for (const id of draft.entryIdByInbox[inboxId] ?? []) {
         delete draft.data[id]
         draft.entryIdSet.delete(id)
-        draft.entryIdByView[FeedViewType.All]!.delete(id)
       }
       delete draft.entryIdByInbox[inboxId]
     })
@@ -406,7 +361,6 @@ class EntryActions implements Hydratable {
       delete draft.data[entryId]
       draft.entryIdSet.delete(entryId)
       draft.entryIdByInbox[entry.inboxHandle!]?.delete(entryId)
-      draft.entryIdByView[FeedViewType.All]!.delete(entryId)
     })
   }
 }

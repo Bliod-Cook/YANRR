@@ -12,6 +12,7 @@ import { useCallback, useEffect, useMemo } from "react"
 import { FEED_COLLECTION_LIST } from "../../constants/app"
 import { queryClient } from "../../context"
 import { useFeedUnreadIsDirty } from "../feed/hooks"
+import { useSubscriptionStore } from "../subscription/store"
 import { useSyncUnreadWhenUnMatch } from "../unread/hooks"
 import type { UnreadListScope } from "../unread/types"
 import {
@@ -458,10 +459,11 @@ export function useEntryList(
 // change would cost the same either way.
 
 export const useEntryIdsByView = (view: FeedViewType, enabled = true) => {
+  const subscriptions = useSubscriptionStore((state) => (enabled ? state.data : null))
   return useEntryStore(
     useCallback(
-      (state) => (enabled ? getEntryIdsByViewSelector(state)(view) : null),
-      [enabled, view],
+      (state) => (subscriptions ? getEntryIdsByViewSelector(state)(view) : null),
+      [subscriptions, view],
     ),
   )
 }

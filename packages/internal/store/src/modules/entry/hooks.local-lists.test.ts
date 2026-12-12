@@ -4,6 +4,7 @@ import { act, createElement } from "react"
 import { createRoot } from "react-dom/client"
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest"
 
+import { useSubscriptionStore } from "../subscription/store"
 import { useEntryIdsByView } from "./hooks"
 import { useEntryStore } from "./store"
 import type { EntryModel } from "./types"
@@ -42,12 +43,12 @@ describe("local entry lists", () => {
   })
 
   const render = async (enabled: boolean) => {
+    useSubscriptionStore.setState(({ feedIdByView }) => ({
+      feedIdByView: { ...feedIdByView, [FeedViewType.Articles]: new Set(["feed"]) },
+    }))
     useEntryStore.setState({
       data: { older: entry("older", 1), newer: entry("newer", 2) },
-      entryIdByView: {
-        ...useEntryStore.getState().entryIdByView,
-        [FeedViewType.Articles]: new Set(["older", "newer"]),
-      },
+      entryIdByFeed: { feed: new Set(["older", "newer"]) },
     })
     const host = document.createElement("div")
     const root = createRoot(host)

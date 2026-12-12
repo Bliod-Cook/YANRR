@@ -420,6 +420,29 @@ describe("syncEngine", () => {
     expect(getEntryIdsByFeedId("feed-1")).not.toContain("entry1")
   })
 
+  it("reindexes the cached article on moving a subscription", async () => {
+    const { getEntryIdsByView } = await import("../modules/entry/getter")
+    await seedCursor(20)
+    await follow(feedSubscription("feed-1"))
+    await seedEntries(createEntry("entry1", "feed-1"), createEntry("read-only-preview", "feed-2"))
+    deltaMock.mockResolvedValue(
+      deltaResponse([
+        createAction({
+          id: 21,
+          model: "subscription",
+          modelId: "feed-1",
+          action: "U",
+          data: { view: FeedViewType.Audios },
+        }),
+      ]),
+    )
+    await syncEngine.pull("interval")
+
+    expect(getEntryIdsByView(FeedViewType.All)).toEqual(["entry1"])
+    expect(getEntryIdsByView(FeedViewType.Articles)).toEqual([])
+    expect(getEntryIdsByView(FeedViewType.Audios)).toContain("entry1")
+  })
+
   it("bootstraps on the first pull and stores the server's sync id", async () => {
     stateMock.mockResolvedValue({ code: 0, data: { lastSyncId: 42 } })
     readsGetMock.mockResolvedValue({ code: 0, data: { "feed-1": 3 }, lastSyncId: 42 })
