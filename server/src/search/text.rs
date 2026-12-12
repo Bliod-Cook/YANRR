@@ -38,6 +38,12 @@ impl Folded {
     /// Folds `source` piece by piece, cut before each character NFKC keeps apart from what comes before, which
     /// gives the same text as folding it whole.
     fn new(source: &str) -> Self {
+        if source.is_ascii() {
+            return Self {
+                text: source.to_ascii_lowercase(),
+                ends: Vec::new(),
+            };
+        }
         let mut folded = Self {
             text: String::with_capacity(source.len()),
             ends: Vec::new(),
@@ -66,6 +72,10 @@ impl Folded {
 
     /// Where `range` of the folded text comes from, widened to whole pieces.
     fn source(&self, range: Range<usize>) -> Range<usize> {
+        // ASCII case folding never changes byte offsets.
+        if self.ends.is_empty() {
+            return range;
+        }
         let first = self.ends.partition_point(|&(end, _)| end <= range.start);
         let last = self.ends.partition_point(|&(end, _)| end < range.end);
         let start = first.checked_sub(1).map_or(0, |piece| self.ends[piece].1);
@@ -121,11 +131,7 @@ fn tokens(text: &str) -> impl Iterator<Item = Token> + '_ {
 
 /// Whether `found`, a word of a text, is `word` of a query: the whole of it or, from three characters, its start.
 fn has_word(found: &str, word: &str) -> bool {
-    if word.chars().count() < 3 {
-        found == word
-    } else {
-        found.starts_with(word)
-    }
+    found.starts_with(word) && (found.len() == word.len() || word.chars().nth(2).is_some())
 }
 
 /// Where the terms of `query` are in `text`, in order: ranges of `text`, each with its term. Of a word, only what
@@ -135,21 +141,19 @@ fn hits<'a>(text: &str, query: &'a [Token]) -> Vec<(Range<usize>, &'a Token)> {
     let mut hits = Vec::new();
     for (whole, cjk) in terms(&folded.text) {
         for token in query {
-            let ranges = match (token, cjk) {
-                (Token::Cjk(run), true) => whole
-                    .as_str()
-                    .match_indices(run.as_str())
-                    .map(|(at, _)| at..at + run.len())
-                    .collect(),
-                (Token::Word(word), false) if has_word(whole.as_str(), word) => {
-                    iter::once(0..word.len()).collect()
+            match (token, cjk) {
+                (Token::Cjk(run), true) => {
+                    for (offset, _) in whole.as_str().match_indices(run.as_str()) {
+                        let at = whole.start() + offset;
+                        hits.push((folded.source(at..at + run.len()), token));
+                    }
                 }
-                _ => Vec::new(),
-            };
-            hits.extend(ranges.into_iter().map(|range| {
-                let range = whole.start() + range.start..whole.start() + range.end;
-                (folded.source(range), token)
-            }));
+                (Token::Word(word), false) if has_word(whole.as_str(), word) => {
+                    let at = whole.start();
+                    hits.push((folded.source(at..at + word.len()), token));
+                }
+                _ => {}
+            }
         }
     }
     hits.sort_by_key(|(range, _)| range.start);
@@ -184,7 +188,7 @@ fn collapsed(text: &str) -> String {
 
 /// Up to [`SNIPPET`] characters of `text` from about [`LEAD`] before `anchor`, cut like [`marked`]'s at the
 /// `hits` it has, with an ellipsis where `text` goes on.
-fn snippet(text: &str, hits: &[Range<usize>], anchor: usize) -> Vec<String> {
+fn snippet(text: &str, hits: &[(Range<usize>, &Token)], anchor: usize) -> Vec<String> {
     let mut start = text[..anchor]
         .char_indices()
         .rev()
@@ -203,6 +207,8 @@ fn snippet(text: &str, hits: &[Range<usize>], anchor: usize) -> Vec<String> {
         .map_or(text.len(), |(at, _)| start + at);
     let inside = hits
         .iter()
+        .map(|(range, _)| range)
+        .take_while(|hit| hit.start < end)
         .filter(|hit| start <= hit.start && hit.end <= end)
         .map(|hit| hit.start - start..hit.end - start);
     let mut pieces = marked(&text[start..end], inside);
@@ -261,9 +267,7 @@ pub(super) fn checked_highlight(
             if excerpt.is_none()
                 && let Some((range, _)) = found.iter().find(|(_, token)| missing.contains(token))
             {
-                let anchor = range.start;
-                let ranges: Vec<_> = found.iter().map(|(range, _)| range.clone()).collect();
-                excerpt = Some(snippet(&field, &ranges, anchor));
+                excerpt = Some(snippet(&field, &found, range.start));
                 if !verify {
                     break;
                 }
