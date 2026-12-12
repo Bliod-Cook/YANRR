@@ -47,15 +47,27 @@ describe("downloadFile", () => {
     await expect(fsp.access(dest)).rejects.toThrow()
   })
 
+  it("preserves the previous file if a replacement fails", async () => {
+    const dest = path.join(dir, "video.mp4")
+    await fsp.writeFile(dest, "original")
+    await expect(downloadFile(`${serverUrl}/dropped`, dest)).rejects.toThrow()
+    expect(await fsp.readFile(dest, "utf8")).toBe("original")
+    expect(await fsp.readdir(dir)).toEqual(["video.mp4"])
+  })
+
   it("gives up on a server that stops sending", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
     const dest = path.join(dir, "video.mp4")
 
     const download = expect(downloadFile(`${serverUrl}/stalled`, dest)).rejects.toThrow()
-    await vi.waitFor(async () => expect((await fsp.readFile(dest, "utf8")).length).toBe(10))
+    await vi.waitFor(async () => {
+      const [partial] = await fsp.readdir(dir)
+      expect(partial).toMatch(/\.part$/)
+      expect((await fsp.readFile(path.join(dir, partial!), "utf8")).length).toBe(10)
+    })
     vi.advanceTimersByTime(30_000)
 
     await download
-    await expect(fsp.access(dest)).rejects.toThrow()
+    expect(await fsp.readdir(dir)).toEqual([])
   })
 })

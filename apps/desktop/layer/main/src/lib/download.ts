@@ -1,5 +1,6 @@
+import { randomUUID } from "node:crypto"
 import { createWriteStream } from "node:fs"
-import { rm } from "node:fs/promises"
+import { rename, rm } from "node:fs/promises"
 import { Readable, Transform } from "node:stream"
 import { pipeline } from "node:stream/promises"
 import type { ReadableStream } from "node:stream/web"
@@ -27,7 +28,7 @@ export async function downloadFile(url: string, dest: string) {
       throw new Error(`Failed to get response body`)
     }
 
-    // From here on the file at `dest` is overwritten
+    const temporary = `${dest}.${randomUUID()}.part`
     try {
       await pipeline(
         Readable.fromWeb(res.body as ReadableStream<Uint8Array>),
@@ -37,10 +38,11 @@ export async function downloadFile(url: string, dest: string) {
             callback(null, chunk)
           },
         }),
-        createWriteStream(dest),
+        createWriteStream(temporary, { flags: "wx" }),
       )
+      await rename(temporary, dest)
     } catch (error) {
-      await rm(dest, { force: true })
+      await rm(temporary, { force: true })
       throw error
     }
   } finally {
