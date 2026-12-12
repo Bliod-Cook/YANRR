@@ -161,6 +161,18 @@ describe("useEntriesQuery against a server", () => {
     await until(() => expect(result?.entriesIds).toEqual(["e0"]))
   })
 
+  it("refresh includes backfilled item between loaded pages", async () => {
+    await listen(fourEntries)
+    await show()
+    await loadNextPage()
+    await loadNextPage()
+    expect(result?.hasNextPage).toBe(false)
+    server.state.entries = [...fourEntries, served("backdated", 5, 11)]
+    await refresh()
+
+    await until(() => expect(result?.entriesIds).toContain("backdated"))
+  })
+
   it("keys the cached list by what the key builders return", async () => {
     await listen(fourEntries)
     await show()

@@ -230,6 +230,14 @@ export const refreshEntriesHead = async ({
       if (!query.state.data) return
       if (since !== undefined && query.state.dataUpdatedAt > since + CLOCK_SKEW_MARGIN_MS) return
 
+      const loaded = query.state.data as EntriesQueryData
+      // An arrival can be backdated anywhere in an exhausted list. There is no
+      // next-page request left that could discover it.
+      if (loaded.pages.length > 1 && loaded.pages.at(-1)?.isEnd) {
+        await query.fetch()
+        return
+      }
+
       if (params.sortOrder === "asc") {
         await refreshEntriesTail(query, params)
         return
