@@ -718,16 +718,24 @@ pub async fn stream(
 /// `GET /entries/readability`: the readable part of the entry's web page.
 pub async fn readability(
     State(state): State<AppState>,
-    _user: AuthUser,
+    user: AuthUser,
     ApiQuery(query): ApiQuery<EntryQuery>,
 ) -> ApiResult<Json<Value>> {
     let id = id::parse(&query.id).ok_or_else(ApiError::entry_not_found)?;
-    let entry = entry::Entity::find_by_id(id)
-        .one(&state.db)
+    let sql = format!(
+        "SELECT url FROM entries WHERE id = $2 UNION ALL SELECT e.url {INBOX_TIMELINE} WHERE e.id = $2"
+    );
+    let row = state
+        .db
+        .query_one_raw(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            sql,
+            [user.id.into(), id.into()],
+        ))
         .await?
         .ok_or_else(ApiError::entry_not_found)?;
-    let url = entry
-        .url
+    let url = row
+        .try_get::<Option<String>>("", "url")?
         .ok_or_else(|| ApiError::new(ExceptionCode::FeedFetchError, "The entry has no URL"))?;
     let content = fetch::readability::extract(&state, &url).await?;
     Ok(ok(json!({ "content": content })))

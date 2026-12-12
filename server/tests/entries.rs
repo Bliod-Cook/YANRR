@@ -212,6 +212,18 @@ async fn readability_extracts_article() {
     let content = readable["data"]["content"].as_str().unwrap();
     assert!(content.contains("keeps every subscription in sync"));
     assert!(!content.contains("About this site"));
+    let secret = create_inbox(&app, "news").await;
+    let mail = json!({"guid":"link","publishedAt":"2026-10-02T00:00:00Z","url":common::article(&fixtures)});
+    assert!(deliver(&app, &secret, mail).await.status().is_success());
+    let linked = timeline(&app, json!({"inboxId":"news"})).await;
+    let mail_id = linked[0]["entries"]["id"].as_str().unwrap();
+    let link = format!("/api/entries/readability?id={mail_id}");
+    assert!(
+        json(app.get(&link).await).await["data"]["content"]
+            .as_str()
+            .unwrap()
+            .contains("keeps every subscription in sync")
+    );
     let unknown = app.get("/api/entries/readability?id=1").await;
     common::assert_error(unknown, 404, 3000).await;
 }
