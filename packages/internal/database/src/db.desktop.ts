@@ -15,6 +15,11 @@ import type { DB } from "./types"
 
 const IDB_NAME = "WA_SQLITE"
 
+// A page holding an IDB mirror blocks both deletion and every subsequent open.
+const resets =
+  typeof BroadcastChannel === "undefined" ? null : new BroadcastChannel(`${IDB_NAME}:reset`)
+if (resets) resets.onmessage = () => window.location.reload()
+
 let connection: Connection | undefined
 let db: DB
 
@@ -91,9 +96,21 @@ export async function deleteDB() {
   await connection?.close()
   await new Promise<void>((resolve, reject) => {
     const request = indexedDB.deleteDatabase(IDB_NAME)
-    request.onsuccess = () => resolve()
-    // Another tab has it open: it's deleted once that tab closes it, before anyone opens it again
-    request.onblocked = () => resolve()
-    request.onerror = () => reject(request.error)
+    let timeout: ReturnType<typeof setTimeout> | undefined
+    request.onsuccess = () => {
+      clearTimeout(timeout)
+      resolve()
+    }
+    request.onblocked = () => {
+      resets?.postMessage("reset")
+      timeout = setTimeout(
+        () => reject(new Error("Close other tabs and retry the database reset.")),
+        10000,
+      )
+    }
+    request.onerror = () => {
+      clearTimeout(timeout)
+      reject(request.error)
+    }
   })
 }
