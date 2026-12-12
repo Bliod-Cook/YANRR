@@ -112,6 +112,16 @@ pub trait Scope {
     ) -> impl Future<Output = Result<HashSet<i64>, DbErr>> + Send;
 }
 
+/// Rebuild a result from the text the reader sees when a personal rule rewrites it.
+pub fn personalized_highlight(
+    keyword: &str,
+    title: Option<&str>,
+    description: Option<&str>,
+    content: Option<&str>,
+) -> Highlight {
+    text::highlight(title, description, content, &text::query(keyword))
+}
+
 /// An entry a search found, and what it shows of where.
 pub struct Found {
     pub id: i64,

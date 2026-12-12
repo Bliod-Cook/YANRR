@@ -477,6 +477,18 @@ async fn found(
         .into_iter()
         .map(|mut item| {
             let (place, highlight) = places.remove(&item.id).expect("the item was found");
+            // The index is shared. Its raw snippets must not override the user's rewritten fields.
+            let highlight = if item.data["settings"]["rewriteRules"].is_array() {
+                let shown = &item.data["entries"];
+                search::personalized_highlight(
+                    keyword,
+                    shown["title"].as_str(),
+                    shown["description"].as_str(),
+                    shown["content"].as_str(),
+                )
+            } else {
+                highlight
+            };
             item.data["highlight"] = json!(highlight);
             (place, item.data)
         })

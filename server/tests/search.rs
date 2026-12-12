@@ -291,6 +291,29 @@ async fn terms_are_anded_across_fields_into_timeline_items_showing_where() {
             .is_empty()
     );
     assert!(search(&app, json!({ "keyword": "，。" })).await.is_empty());
+
+    let rules = json!([{
+        "name":"Rewrite", "condition":[[{"field":"entry_title","operator":"contains","value":"Rust"}]],
+        "result":{"rewriteRules":[{"from":"Rust","to":"Go"},{"from":"量子","to":"数字"}]}
+    }]);
+    assert!(
+        app.put("/api/actions", json!({"rules":rules}))
+            .await
+            .status()
+            .is_success()
+    );
+    for content in [false, true] {
+        let hits = search(
+            &app,
+            json!({"keyword":"rust 量子计算", "withContent":content}),
+        )
+        .await;
+        assert_eq!(hits[0]["entries"]["title"], "Go news");
+        assert_eq!(
+            hits[0]["highlight"],
+            json!({"title":["Go news"], "snippet":null})
+        );
+    }
 }
 
 #[tokio::test]

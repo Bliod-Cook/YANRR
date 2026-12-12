@@ -319,6 +319,7 @@ fn page(mut shown: Vec<Shown>, limit: u64) -> (Vec<Shown>, Option<String>) {
 /// An entry as the tools show it, and the time its listing orders it by.
 struct Shown {
     id: i64,
+    rewritten: bool,
     summary: Summary,
     /// What a reader shows of it, when asked for: its content, or its description without one.
     html: Option<String>,
@@ -368,12 +369,13 @@ async fn shown(
         .into_iter()
         .map(|((entry, marks), time)| {
             let feed = &feeds[&entry.feed_id];
-            let (entry, _) = entries::personalize(&rules, feed, entry, &marks);
+            let (entry, settings) = entries::personalize(&rules, feed, entry, &marks);
             let html =
                 content.then(|| body(entry.content.as_deref(), entry.description.as_deref()));
             let feed_title = marks.subscription_title.or_else(|| feed.title.clone());
             Shown {
                 id: entry.id,
+                rewritten: settings.is_some_and(|s| s.rewrite_rules.is_some()),
                 summary: Summary {
                     id: entry.id.to_string(),
                     feed_id: Some(entry.feed_id.to_string()),
@@ -414,6 +416,7 @@ async fn inboxed(
                 content.then(|| body(entry.content.as_deref(), entry.description.as_deref()));
             Ok(Shown {
                 id: entry.id,
+                rewritten: false,
                 summary: Summary {
                     id: entry.id.to_string(),
                     feed_id: None,
@@ -725,9 +728,21 @@ impl Server {
         let entries = found
             .into_iter()
             .filter_map(|found| {
+                let shown = shown.remove(&found.id)?;
+                let summary = shown.summary;
+                let highlight = if shown.rewritten {
+                    search::personalized_highlight(
+                        query,
+                        summary.title.as_deref(),
+                        summary.excerpt.as_deref(),
+                        None,
+                    )
+                } else {
+                    found.highlight
+                };
                 Some(Found {
-                    summary: shown.remove(&found.id)?.summary,
-                    snippet: found.highlight.snippet.map(|pieces| pieces.concat()),
+                    summary,
+                    snippet: highlight.snippet.map(|pieces| pieces.concat()),
                 })
             })
             .collect();
