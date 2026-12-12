@@ -456,6 +456,9 @@ async fn found(
         tracing::error!("search failed: {err}");
         ApiError::internal()
     })?;
+    if found.is_empty() {
+        return Ok(ok(Vec::<Value>::new()));
+    }
     let ids: Vec<i64> = found.iter().map(|found| found.id).collect();
     let values = || [user_id.into(), ids.clone().into()];
     let rules = Rules::load(&state.db, user_id).await?;

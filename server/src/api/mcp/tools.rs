@@ -461,6 +461,9 @@ async fn readable_among(
     ids: Vec<i64>,
     content: bool,
 ) -> Result<Vec<Shown>, DbErr> {
+    if ids.is_empty() {
+        return Ok(Vec::new());
+    }
     let mut found = Vec::new();
     if reads.feeds {
         let mut params = Params(vec![user_id.into()]);
