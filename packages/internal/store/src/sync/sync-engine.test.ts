@@ -375,6 +375,30 @@ describe("syncEngine", () => {
     )
   })
 
+  it("counts and their snapshot id survive a crash together", async () => {
+    await seedCursor(300, Date.now() - 2 * 60 * 60 * 1000)
+    await follow(feedSubscription("feed-1"))
+    deltaMock.mockResolvedValueOnce(deltaResponse([], { lastSyncId: 300 }))
+    readsGetMock.mockResolvedValue({ code: 0, data: { "feed-1": 2 }, lastSyncId: 305 })
+    const set = SyncMetaService.set.bind(SyncMetaService)
+    const spy = vi.spyOn(SyncMetaService, "set").mockImplementation((key, value, tx) => {
+      if (key === "unreadSnapshotSyncId") return Promise.reject(new Error("write failed"))
+      return set(key, value, tx)
+    })
+    await syncEngine.pull("interval")
+    spy.mockRestore()
+
+    expect(await storedUnread()).toEqual({})
+    readsGetMock.mockResolvedValue({ code: 0, data: { "feed-1": 3 }, lastSyncId: 306 })
+    await restart()
+    deltaMock.mockResolvedValueOnce(
+      deltaResponse([newEntriesAction(305, "feed-1", 2), newEntriesAction(306, "feed-1", 1)]),
+    )
+    await syncEngine.pull("interval")
+
+    expect(useUnreadStore.getState().data["feed-1"]).toBe(3)
+  })
+
   it("bootstraps on the first pull and stores the server's sync id", async () => {
     stateMock.mockResolvedValue({ code: 0, data: { lastSyncId: 42 } })
     readsGetMock.mockResolvedValue({ code: 0, data: { "feed-1": 3 }, lastSyncId: 42 })

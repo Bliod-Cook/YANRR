@@ -24,7 +24,11 @@ import {
   getSubscriptionDBId,
   getSubscriptionStoreId,
 } from "../modules/subscription/utils"
-import { unreadActions, unreadSyncService } from "../modules/unread/store"
+import {
+  UNREAD_SNAPSHOT_SYNC_ID_KEY,
+  unreadActions,
+  unreadSyncService,
+} from "../modules/unread/store"
 import type { UnreadStoreModel } from "../modules/unread/types"
 import { whoami } from "../modules/user/getters"
 import { useUserStore } from "../modules/user/store"
@@ -58,8 +62,7 @@ import type {
 
 const LAST_SYNC_ID_KEY = "lastSyncId"
 const UNREAD_CALIBRATED_AT_KEY = "unreadCalibratedAt"
-/** The sync id the last unread snapshot reflects; counters logged up to it are not applied again. */
-const UNREAD_SNAPSHOT_SYNC_ID_KEY = "unreadSnapshotSyncId"
+
 const SUBSCRIPTIONS_CALIBRATED_AT_KEY = "subscriptionsCalibratedAt"
 /** How far the server's clock was ahead of the device's at the last pull, for launches offline */
 const SERVER_CLOCK_OFFSET_KEY = "serverClockOffset"
@@ -374,20 +377,18 @@ class SyncEngine {
    * later, as when new-entry hints logged seconds earlier arrive with the next pull.
    */
   private async calibrateUnread() {
-    // Claim the slot first so concurrent triggers do not recount twice.
-    await this.markCalibrated(UNREAD_CALIBRATED_AT_KEY)
-    await unreadSyncService.resetFromRemote().catch((error) => {
+    try {
+      await unreadSyncService.resetFromRemote()
+      await this.markCalibrated(UNREAD_CALIBRATED_AT_KEY)
+    } catch (error) {
       console.error("[sync-engine] failed to recount unread entries", error)
-    })
+    }
   }
 
   /** Remember how far the log was reflected by the last unread snapshot. */
   async recordUnreadSnapshot(lastSyncId: number) {
     if (!Number.isFinite(lastSyncId) || lastSyncId <= this.unreadSnapshotSyncId) return
     this.unreadSnapshotSyncId = lastSyncId
-    await SyncMetaService.set(UNREAD_SNAPSHOT_SYNC_ID_KEY, String(lastSyncId)).catch((error) => {
-      console.error("[sync-engine] failed to persist the unread snapshot id", error)
-    })
   }
 
   private async calibrateSubscriptions() {

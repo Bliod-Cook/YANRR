@@ -1,6 +1,8 @@
 import { FeedViewType } from "@follow/constants"
+import { withTransaction } from "@follow/database/db"
 import type { UnreadSchema } from "@follow/database/schemas/types"
 import { EntryService } from "@follow/database/services/entry"
+import { SyncMetaService } from "@follow/database/services/sync-meta"
 import { UnreadService } from "@follow/database/services/unread"
 import type { DB } from "@follow/database/types"
 import type {
@@ -255,15 +257,17 @@ class UnreadSyncService {
     const res = await api().reads.get({})
     // This server names it with every count
     const snapshotSyncId = res.lastSyncId!
-    // Marks the server numbered up to the snapshot are counted by it, so they are not taken
-    // off it again, as when a replayed mark was acknowledged while the first sync loaded.
-    const countsAcknowledged = transactionQueue.markUnreadSnapshot(snapshotSyncId)
+    const rows = unreadActions.isConfirmedEqual(res.data) ? null : toUnreadRows(res.data)
+    await withTransaction(async (tx) => {
+      if (rows) await UnreadService.upsertMany(rows, { reset: true, tx })
+      if (Number.isFinite(snapshotSyncId)) {
+        await SyncMetaService.set(UNREAD_SNAPSHOT_SYNC_ID_KEY, String(snapshotSyncId), tx)
+      }
+    })
 
-    if (!unreadActions.isConfirmedEqual(res.data)) {
-      await unreadActions.upsertMany(res.data, { reset: true })
-    } else if (countsAcknowledged) {
-      unreadActions.syncDisplayedCounts()
-    }
+    const countsAcknowledged = transactionQueue.markUnreadSnapshot(snapshotSyncId)
+    if (rows) unreadActions.upsertManyInSession(rows, { reset: true })
+    else if (countsAcknowledged) unreadActions.syncDisplayedCounts()
     await recordUnreadSnapshotThroughEngine(snapshotSyncId)
     return res.data
   }
@@ -581,3 +585,5 @@ transactionQueue.onSettled(({ records }) => {
     unreadActions.syncDisplayedCounts()
   }
 })
+
+export const UNREAD_SNAPSHOT_SYNC_ID_KEY = "unreadSnapshotSyncId"
