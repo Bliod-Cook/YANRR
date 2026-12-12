@@ -352,6 +352,43 @@ async fn pages_of_entries_published_at_once_neither_repeat_nor_skip() {
 }
 
 #[tokio::test]
+async fn a_sparse_search_fills_pages_across_candidate_batches() {
+    let (app, fixtures) = (TestApp::spawn().await, Fixtures::spawn().await);
+    app.sign_up("alice@example.com").await;
+    let items = (0..420)
+        .map(|i| item(&i.to_string(), &format!("Rust {i}"), ""))
+        .collect();
+    fixtures.set("/feed", feed(items));
+    subscribe(&app, &fixtures.url("/feed"), json!({})).await;
+    search::index_pending(&app.state).await.unwrap();
+
+    // Only the oldest entries have been read, past several batches of newer matches.
+    app.state
+        .db
+        .execute_unprepared(
+            "INSERT INTO unreads (user_id, entry_id, feed_id)
+             SELECT s.user_id, e.id, e.feed_id FROM entries e JOIN subscriptions s USING (feed_id)
+             ORDER BY e.id DESC LIMIT 397 ON CONFLICT DO NOTHING",
+        )
+        .await
+        .unwrap();
+    let mut body = json!({ "keyword": "rust", "read": true });
+    let mut ids = Vec::new();
+    for expected in [20, 3] {
+        let page = search(&app, body.clone()).await;
+        assert_eq!(page.len(), expected);
+        for item in page {
+            assert_eq!(item["read"], true);
+            let id = item["entries"]["id"].clone();
+            ids.push(id.as_str().unwrap().parse::<i64>().unwrap());
+            body["cursorId"] = id;
+            body["publishedAfter"] = item["entries"]["publishedAt"].clone();
+        }
+    }
+    assert!(ids.windows(2).all(|pair| pair[0] > pair[1]));
+}
+
+#[tokio::test]
 async fn entries_with_the_terms_in_their_title_come_first_across_pages() {
     let (app, fixtures) = (TestApp::spawn().await, Fixtures::spawn().await);
     app.sign_up("alice@example.com").await;

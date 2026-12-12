@@ -31,8 +31,10 @@ const VERSION: &str = "v3";
 const QUEUE_BATCH: usize = 500;
 /// How long the indexer waits for news before looking at the queue anyway, e.g. after a crash.
 const IDLE: Duration = Duration::from_secs(30);
-/// Candidates taken from the index at a time.
-const CANDIDATES: usize = 64;
+/// Start small for ordinary pages. Each refill ranks the matches again, so widen
+/// subsequent batches when the user's filters admit very few candidates.
+const FIRST_BATCH: usize = 64;
+const MAX_BATCH: usize = 1024;
 
 pub struct Search {
     fields: Fields,
@@ -156,12 +158,13 @@ pub async fn find(
             return Ok(Vec::new());
         }
     }
+    let mut batch = FIRST_BATCH;
     let mut candidates = Vec::new();
     let mut found = Vec::new();
     loop {
         let (query, searcher) = (plan.clone(), searcher.clone());
         let keys =
-            tokio::task::spawn_blocking(move || query.top(&searcher, cursor, CANDIDATES)).await??;
+            tokio::task::spawn_blocking(move || query.top(&searcher, cursor, batch)).await??;
         let Some(last) = keys.last() else { break };
         cursor = Some(*last);
         let ids: Vec<i64> = keys.iter().map(|key| key.id as i64).collect();
@@ -177,9 +180,10 @@ pub async fn find(
             }
             candidates.clear();
         }
-        if found.len() + candidates.len() >= limit || keys.len() < CANDIDATES {
+        if found.len() + candidates.len() >= limit || keys.len() < batch {
             break;
         }
+        batch = (batch * 4).min(MAX_BATCH);
     }
     if candidates.is_empty() {
         Ok(found)
