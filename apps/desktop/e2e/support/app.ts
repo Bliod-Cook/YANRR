@@ -5,7 +5,7 @@ import type { TestAccount } from "./account"
 import type { DesktopE2EEnv } from "./env"
 import { buildWebAppURL, FEED_SERVER_PORT } from "./env"
 
-const ONBOARDING_FEED_URL = `http://localhost:${FEED_SERVER_PORT}/rss.xml`
+const ONBOARDING_FEED_URL = `http://127.0.0.1:${FEED_SERVER_PORT}/rss.xml`
 /** The title of `server/tests/fixtures/rss2.xml`, served at `ONBOARDING_FEED_URL`. */
 const ONBOARDING_FEED_TITLE = "Example Blog"
 
