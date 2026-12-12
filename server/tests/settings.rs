@@ -53,3 +53,23 @@ async fn settings_rejects_bad_tab_and_payload() {
     assert_eq!(res.status(), 400);
     assert_eq!(res.json::<Value>().await.unwrap()["code"], 7002);
 }
+
+#[tokio::test]
+async fn setting_versions_advance_even_if_the_clock_moves_back() {
+    use sea_orm::ConnectionTrait;
+    let app = TestApp::spawn().await;
+    app.sign_up("alice@example.com").await;
+    app.patch("/api/settings/general", json!({"a":1})).await;
+    app.state
+        .db
+        .execute_unprepared("UPDATE settings SET updated_at = now() + interval '1 day'")
+        .await
+        .unwrap();
+    let version = async || {
+        let data: Value = app.get("/api/settings").await.json().await.unwrap();
+        data["updated"]["general"].as_str().unwrap().to_string()
+    };
+    let previous = version().await;
+    app.patch("/api/settings/general", json!({"a":2})).await;
+    assert!(version().await > previous);
+}

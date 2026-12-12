@@ -87,7 +87,12 @@ pub async fn update(
             setting::Column::Payload,
             Expr::cust("settings.payload || excluded.payload"),
         )
-        .update_column(setting::Column::UpdatedAt)
+        .value(
+            setting::Column::UpdatedAt,
+            Expr::cust(
+                "GREATEST(excluded.updated_at, settings.updated_at + interval '1 millisecond')",
+            ),
+        )
         .to_owned();
     let row = setting::Entity::insert(row)
         .on_conflict(merge)
