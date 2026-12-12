@@ -46,16 +46,25 @@ export function PagerList({
     () => activeViews.indexOf(viewId as FeedViewType),
     [activeViews, viewId],
   )
-  const [initialPageIndex] = useState(activeViewIndex)
+  const [initialPageIndex] = useState(Math.max(0, activeViewIndex))
   const pagerRef = useRef<PagerRef>(null)
   const lastProgressRef = useRef(activeViewIndex)
   const rid = useId()
   const dragProgress = useTimelineSelectorDragProgress()
+  useLayoutEffect(() => {
+    const first = activeViews[0]
+    if (viewId === undefined || activeViewIndex >= 0 || first === undefined) return
+    lastProgressRef.current = 0
+    dragProgress.set(0)
+    pagerRef.current?.setPage(0)
+    selectTimeline({ type: "view", viewId: first }, rid)
+  }, [activeViewIndex, activeViews, dragProgress, rid, viewId])
 
   useLayoutEffect(() => {
     return EventBus.subscribe("SELECT_TIMELINE", (data) => {
       if (data.target !== rid) {
         const targetIndex = activeViews.indexOf(data.view.viewId)
+        if (targetIndex < 0) return
         pagerRef.current?.setPage(targetIndex)
         lastProgressRef.current = targetIndex
         dragProgress.set(withTiming(targetIndex))
@@ -104,7 +113,8 @@ export function PagerList({
       containerStyle={style}
       onPageChange={useTypeScriptHappyCallback(
         (targetIndex) => {
-          selectTimeline({ type: "view", viewId: activeViews[targetIndex]! }, rid)
+          const target = activeViews[targetIndex]
+          if (target !== undefined) selectTimeline({ type: "view", viewId: target }, rid)
           Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light)
         },
         [activeViews, rid],

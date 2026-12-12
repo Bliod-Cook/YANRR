@@ -69,6 +69,15 @@ export function PagerList({
   }, [dragProgress, focused, isFocused, swiping])
 
   const rid = useId()
+  useLayoutEffect(() => {
+    const first = activeViews[0]
+    if (!isFocused || viewId === undefined || activeViewIndex >= 0 || first === undefined) return
+    swiping.set(false)
+    dragProgress.set(0)
+    if (layoutReadyRef.current) pagerRef.current?.setPageWithoutAnimation(0)
+    selectTimeline({ type: "view", viewId: first }, rid)
+  }, [activeViewIndex, activeViews, dragProgress, isFocused, rid, swiping, viewId])
+
   useEffect(() => {
     if (!isFocused) return
     return EventBus.subscribe("SELECT_TIMELINE", (data) => {
@@ -127,7 +136,7 @@ export function PagerList({
       testID="pager-view"
       ref={pagerRef}
       style={[styles.PagerView, style]}
-      initialPage={activeViewIndex}
+      initialPage={Math.max(0, activeViewIndex)}
       onLayout={({ nativeEvent: { layout } }) => {
         layoutReadyRef.current = layout.width > 0 && layout.height > 0
         if (!isFocusedRef.current || !layoutReadyRef.current || activeViewIndex < 0) return

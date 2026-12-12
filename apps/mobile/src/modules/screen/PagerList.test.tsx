@@ -87,6 +87,7 @@ vi.mock("react-native-pager-view", async () => {
 beforeEach(() => {
   vi.clearAllMocks()
   mocks.focused = false
+  mocks.views = [0, 1, 2, 3]
   mocks.selected.viewId = 0
 })
 afterEach(() => vi.unstubAllGlobals())
@@ -264,6 +265,37 @@ test("waits for the selected page when idle arrives before a swipe settles", asy
     await act(layout)
     await act(() => event("onPageSelected", { position: 2 }))
     expect(mocks.selectTimeline).not.toHaveBeenCalled()
+  } finally {
+    await act(() => root.unmount())
+  }
+})
+
+test("the selected audio view disappears with its last subscription", async () => {
+  vi.stubGlobal("React", React)
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true)
+  const root = createRoot(document.createElement("div"))
+  const item = vi.fn((_id: FeedViewType, _active: boolean) => null)
+  const render = () => root.render(<PagerList renderItem={item} />)
+  mocks.focused = true
+  mocks.views = [0, 1, 2, 3, 4]
+  mocks.selected.viewId = 4
+  try {
+    await act(render)
+    await act(() =>
+      mocks.onLayout?.({
+        nativeEvent: { layout: { x: 0, y: 0, width: 400, height: 800 } },
+      } as LayoutChangeEvent),
+    )
+    expect(item).toHaveBeenCalledWith(4, true)
+    item.mockClear()
+    mocks.views = [0, 1, 2, 3]
+    await act(render)
+
+    expect(mocks.selectTimeline).toHaveBeenCalledWith(
+      { type: "view", viewId: 0 },
+      expect.any(String),
+    )
+    expect(mocks.setPageWithoutAnimation).toHaveBeenLastCalledWith(0)
   } finally {
     await act(() => root.unmount())
   }
