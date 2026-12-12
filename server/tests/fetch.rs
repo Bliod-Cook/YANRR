@@ -775,3 +775,15 @@ async fn a_redirect_target_does_not_inherit_the_previous_etag() {
     fetch::refresh_feed(&app.state, feed.id).await.unwrap();
     assert_eq!(fixtures.not_modified_count(), 0);
 }
+
+#[tokio::test]
+async fn fragments_share_a_feed() {
+    let (app, fixtures) = (TestApp::spawn().await, Fixtures::spawn().await);
+    let a = fetch::add_feed(&app.state, &fixtures.url("/rss#one"))
+        .await
+        .unwrap();
+    let b = fetch::add_feed(&app.state, &fixtures.url("/rss#two"))
+        .await
+        .unwrap();
+    assert_eq!(a.id, b.id);
+}

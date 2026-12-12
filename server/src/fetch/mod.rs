@@ -84,7 +84,10 @@ pub async fn add_feed(state: &AppState, url: &str) -> Result<feed::Model, FetchE
 fn normalize(url: &str) -> String {
     let url = url.trim();
     match Url::parse(url) {
-        Ok(parsed) if matches!(parsed.scheme(), "http" | "https") => parsed.into(),
+        Ok(mut parsed) if matches!(parsed.scheme(), "http" | "https") => {
+            parsed.set_fragment(None);
+            parsed.into()
+        }
         _ => url.into(),
     }
 }
@@ -107,7 +110,7 @@ pub async fn discover(state: &AppState, keyword: &str) -> Result<Vec<feed::Model
     }) else {
         return Ok(Vec::new());
     };
-    let url = url.to_string();
+    let url = normalize(url.as_str());
     if let Some(feed) = feed::Entity::find()
         .filter(feed::Column::Url.eq(&url))
         .one(&state.db)
@@ -405,7 +408,7 @@ async fn parsed(url: &str, fetched: Fetched) -> Result<Update, FetchError> {
             false => err,
         })
         .map_err(FetchError::Parse)?;
-    let moved_to = (permanent && !url.starts_with("rsshub://")).then_some(source.clone());
+    let moved_to = (permanent && !url.starts_with("rsshub://")).then(|| normalize(&source));
     let validators = if moved_to.is_none() && source != url {
         Validators::default()
     } else {
