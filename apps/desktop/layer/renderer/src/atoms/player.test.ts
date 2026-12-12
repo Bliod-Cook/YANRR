@@ -41,3 +41,18 @@ test("a late failure from the first source cannot pause a second source", async 
     vi.restoreAllMocks()
   }
 })
+
+test("timestamps for two episodes sharing a URL jump to the right one", async () => {
+  const { AudioPlayer } = await import("./player")
+  vi.spyOn(AudioPlayer.audio, "play").mockResolvedValue(undefined)
+  const src = "https://example.org/episode.mp3"
+  try {
+    await AudioPlayer.mount({ entryId: "entry1", src, currentTime: 0 })
+    await AudioPlayer.mount({ entryId: "entry2", src, currentTime: 25 })
+
+    expect(AudioPlayer.audio.currentTime).toBe(25)
+  } finally {
+    AudioPlayer.close()
+    vi.restoreAllMocks()
+  }
+})

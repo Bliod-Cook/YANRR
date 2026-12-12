@@ -65,7 +65,7 @@ export const AudioPlayer = {
   },
   mount(v: Omit<PlayerAtomValue, "show" | "status" | "playedSeconds" | "duration">) {
     const curV = getAudioPlayerAtomValue()
-    if (!v.src || (curV.src === v.src && curV.status === "playing")) {
+    if (!v.src || (curV.entryId === v.entryId && curV.src === v.src && curV.status === "playing")) {
       return
     }
 
@@ -82,6 +82,8 @@ export const AudioPlayer = {
     if (currentUrl !== newUrl || newUrl.startsWith("file://")) {
       this.audio.src = v.src
       this.audio.currentTime = v.currentTime ?? curV.currentTime ?? 0
+    } else if (curV.entryId !== v.entryId) {
+      this.audio.currentTime = v.currentTime ?? 0
     }
     this.audio.muted = curV.isMute ?? false
     this.audio.volume = curV.volume ?? 0.8
