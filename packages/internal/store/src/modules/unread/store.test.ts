@@ -207,6 +207,7 @@ describe("unreadSyncService", () => {
     expect(markAllAsReadMock).toHaveBeenCalledWith({
       view: FeedViewType.Articles,
       feedIdList: ["feed1"],
+      insertedBefore: expect.any(Number),
       ...time,
     })
     resolveMarkAllAsRead({ code: 0, data: { read: { feed1: 2 } } })

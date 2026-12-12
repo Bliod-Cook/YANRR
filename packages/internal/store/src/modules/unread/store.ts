@@ -285,7 +285,7 @@ class UnreadSyncService {
 
     // The request can wait in the queue for long, offline. What arrives meanwhile was never
     // shown, so the server leaves out what it took in after the gesture, by its own clock.
-    const range = time ?? { insertedBefore: serverNow() }
+    const range = { insertedBefore: serverNow(), ...time }
     const entryIds = entryActions.collectEntryIdsToMarkInSession({ ids, read: true, time: range })
     // A range of the caller's covers the entries it holds; without one, every unread counted now
     const unreadCountById = time
