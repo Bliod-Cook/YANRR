@@ -59,8 +59,7 @@ pub async fn get(
     let feed = match (query.id, query.url) {
         (Some(id), _) => {
             let id = id::parse(&id).ok_or_else(ApiError::feed_not_found)?;
-            feed::Entity::find_by_id(id)
-                .one(&state.db)
+            crate::subscription::resolve(&state.db, id)
                 .await?
                 .ok_or_else(ApiError::feed_not_found)?
         }

@@ -171,6 +171,13 @@ pub async fn discover(state: &AppState, keyword: &str) -> Result<Vec<feed::Model
 
 /// Refreshes a feed nobody follows, which the scheduler leaves alone, so whoever looks at it sees recent entries.
 async fn freshen(state: &AppState, feed: feed::Model) -> Result<feed::Model, FetchError> {
+    let feed = if feed.migrate_to.is_some() {
+        subscriptions::resolve(&state.db, feed.id)
+            .await?
+            .unwrap_or(feed)
+    } else {
+        feed
+    };
     let followers = subscription::Entity::find()
         .filter(subscription::Column::FeedId.eq(feed.id))
         .count(&state.db)
@@ -182,8 +189,7 @@ async fn freshen(state: &AppState, feed: feed::Model) -> Result<feed::Model, Fet
     if let Err(FetchError::Db(err)) = refresh_feed(state, feed.id).await {
         tracing::warn!(feed = feed.id, "refresh failed: {err}");
     }
-    Ok(feed::Entity::find_by_id(feed.id)
-        .one(&state.db)
+    Ok(subscriptions::resolve(&state.db, feed.id)
         .await?
         .unwrap_or(feed))
 }

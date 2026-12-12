@@ -517,6 +517,15 @@ async fn permanent_redirect_to_another_feed_migrates_subscriptions_and_entries()
     fetch::refresh_feed(&app.state, feed.id).await.unwrap();
 
     assert_eq!(reload(&app, feed.id).await.migrate_to, Some(target.id));
+    assert_eq!(
+        fetch::add_feed(&app.state, &fixtures.url("/live"))
+            .await
+            .unwrap()
+            .id,
+        target.id
+    );
+    let preview = json(app.get(&format!("/api/feeds?id={}", feed.id)).await).await;
+    assert_eq!(preview["data"]["feed"]["id"], target.id.to_string());
     assert_eq!(followed_feeds(&app, &alice).await, [target.id]);
     assert_eq!(followed_feeds(&app, "bob").await, [target.id]);
     // The entry only the old feed had moved along, still unread; the shared one stays behind, read.
