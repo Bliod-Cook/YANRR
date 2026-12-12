@@ -47,18 +47,17 @@ const FEED_ITEM_PREFIX = "feed-"
 type SearchResult = Awaited<ReturnType<typeof entrySyncServices.searchEntries>>[number]
 
 /** The feeds the user follows, as the search looks at them */
-const searchableFeeds = (): SearchableFeed[] =>
-  getAllFeedSubscription().flatMap((subscription) => {
-    if (!subscription.feedId) return []
-    const feed = getFeedById(subscription.feedId)
-    return [
-      {
-        id: subscription.feedId,
-        names: [subscription.title, feed?.title].filter((name): name is string => !!name),
-        addresses: [feed?.siteUrl, feed?.url].filter((address): address is string => !!address),
-      },
-    ]
-  })
+function* searchableFeeds(): Iterable<SearchableFeed> {
+  for (const { feedId, title } of getAllFeedSubscription()) {
+    if (!feedId) continue
+    const feed = getFeedById(feedId)
+    yield {
+      id: feedId,
+      names: [title, feed?.title],
+      addresses: [feed?.siteUrl, feed?.url],
+    }
+  }
+}
 
 /** A key telling scopes apart */
 const scopeKey = (scope: SearchScope | null) =>
