@@ -7,6 +7,24 @@ import { afterEach, beforeAll, describe, expect, test, vi } from "vitest"
 import { CurrentModalContext } from "../modal/stacked/context"
 import { PreviewMediaContent } from "./PreviewMediaContent"
 
+const { download } = vi.hoisted(() => ({ download: vi.fn() }))
+vi.mock("@follow/shared/constants", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@follow/shared/constants")>()),
+  IN_ELECTRON: true,
+}))
+vi.mock("~/lib/client", () => ({ ipcServices: { app: { download } } }))
+vi.mock("~/hooks/biz/useImageSrc", async () => {
+  const { useProxiedImageSrc } = await import("@follow/utils/image-proxy")
+  return {
+    useImageSrc: (src: string) =>
+      useProxiedImageSrc(src, {
+        mode: "all",
+        fallback: true,
+        proxy: { url: "https://proxy.test", key: "fixture" },
+        serverUrl: "https://api.test",
+      }),
+  }
+})
 describe("PreviewMediaContent", () => {
   let root: Root | null = null
   let container: HTMLElement | null = null
@@ -60,6 +78,22 @@ describe("PreviewMediaContent", () => {
       target.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 }))
     })
   }
+
+  test("the save action uses the successfully loaded fallback", async () => {
+    const { image } = await renderPreview()
+    expect(image.src).toContain("https://proxy.test")
+    await act(async () => {
+      image.dispatchEvent(new Event("error"))
+    })
+    const shown = container!.querySelector("img")!
+    expect(shown.src).toBe("https://example.com/photo.jpg")
+    await act(async () => {
+      shown.dispatchEvent(new Event("load"))
+    })
+    await click(container!.querySelector(".i-mgc-download-2-cute-re")!)
+
+    expect(download).toHaveBeenCalledWith(shown.src, shown.src)
+  })
 
   test("fits a small image to a share of the screen", async () => {
     const { image } = await renderPreview()

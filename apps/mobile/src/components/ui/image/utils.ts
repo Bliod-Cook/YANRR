@@ -8,6 +8,7 @@ import { t } from "i18next"
 import { nanoid } from "nanoid/non-secure"
 import { useCallback } from "react"
 
+import { getGeneralSettings } from "@/src/atoms/settings/general"
 import { toSecureImageUrl } from "@/src/lib/image"
 import { toImageSrc } from "@/src/lib/image-proxy"
 import { isNative } from "@/src/lib/platform"
@@ -76,14 +77,26 @@ const withImageFile = async <T>(uri: string, task: (file: string) => Promise<T>)
   await FileSystem.makeDirectoryAsync(dir)
   try {
     const downloaded = `${dir}download`
-    const cachePath = await ExpoImage.getCachePathAsync(url)
+    const direct = getSafeSource({ uri }, { direct: true })!.uri
+    const fallback = url !== direct && getGeneralSettings().imageProxyFallback
+    const cachePath =
+      (await ExpoImage.getCachePathAsync(url)) ??
+      (fallback ? await ExpoImage.getCachePathAsync(direct) : null)
     if (cachePath) {
       await FileSystem.copyAsync({ from: `file://${cachePath}`, to: downloaded })
     } else {
-      const { status } = await FileSystem.downloadAsync(url, downloaded, {
-        headers: buildSafeHeaders({ url }),
-      })
-      if (status < 200 || status >= 300) throw new Error(`HTTP ${status}`)
+      const download = async (src: string) => {
+        const { status } = await FileSystem.downloadAsync(src, downloaded, {
+          headers: buildSafeHeaders({ url: src }),
+        })
+        if (status < 200 || status >= 300) throw new Error(`HTTP ${status}`)
+      }
+      try {
+        await download(url)
+      } catch (error) {
+        if (!fallback) throw error
+        await download(direct)
+      }
     }
     // Named after the image, not the proxy URL
     const file = `${dir}${getImageFileName(uri, await readHead(downloaded))}`

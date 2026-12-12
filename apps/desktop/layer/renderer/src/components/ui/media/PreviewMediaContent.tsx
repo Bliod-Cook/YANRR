@@ -51,6 +51,7 @@ const modalVariants = {
   }),
 }
 
+const LoadedImageSourcesContext = React.createContext<Map<string, string> | null>(null)
 const PreviewWrapperDragContext = React.createContext<{
   isDragging: boolean
   lastDragEndAt: number
@@ -156,47 +157,50 @@ const Wrapper: FC<{
     })
   }, [controls])
 
+  const [loadedSources] = useState(() => new Map<string, string>())
   const dragCtxValue = useMemo(() => ({ isDragging, lastDragEndAt }), [isDragging, lastDragEndAt])
   return (
-    <PreviewWrapperDragContext value={dragCtxValue}>
-      <div ref={containerRef} className="fixed inset-0">
-        <HeaderActions src={src} isVideo={isVideo} />
-        <m.div
-          variants={modalVariants}
-          initial="initial"
-          animate={controls}
-          exit="exit"
-          custom={dragOffset}
-          className="flex size-full bg-material-medium-dark pt-[var(--fo-window-padding-top)] backdrop-blur"
-          drag={enableDragClose}
-          dragConstraints={{ top: 0, bottom: 300, left: -200, right: 200 }}
-          dragElastic={{ top: 0, bottom: 0.3, left: 0.2, right: 0.2 }}
-          onDragStart={handleDragStart}
-          onDrag={handleDrag}
-          onDragEnd={handleDragEnd}
-          style={{
-            cursor: enableDragClose ? (isDragging ? "grabbing" : "grab") : "default",
-          }}
-        >
-          <div
-            className={cn(
-              "group/left relative flex h-full w-0 grow overflow-hidden",
-              hasSideContent ? "min-w-96 items-center justify-center" : "",
-            )}
+    <LoadedImageSourcesContext value={loadedSources}>
+      <PreviewWrapperDragContext value={dragCtxValue}>
+        <div ref={containerRef} className="fixed inset-0">
+          <HeaderActions src={src} isVideo={isVideo} />
+          <m.div
+            variants={modalVariants}
+            initial="initial"
+            animate={controls}
+            exit="exit"
+            custom={dragOffset}
+            className="flex size-full bg-material-medium-dark pt-[var(--fo-window-padding-top)] backdrop-blur"
+            drag={enableDragClose}
+            dragConstraints={{ top: 0, bottom: 300, left: -200, right: 200 }}
+            dragElastic={{ top: 0, bottom: 0.3, left: 0.2, right: 0.2 }}
+            onDragStart={handleDragStart}
+            onDrag={handleDrag}
+            onDragEnd={handleDragEnd}
+            style={{
+              cursor: enableDragClose ? (isDragging ? "grabbing" : "grab") : "default",
+            }}
           >
-            {isArray ? renderedChildren[0] : renderedChildren}
-          </div>
-          {hasSideContent ? (
             <div
-              className="box-border flex h-full w-[400px] min-w-0 shrink-0 flex-col bg-background px-2 pt-1"
-              onClick={stopPropagation}
+              className={cn(
+                "group/left relative flex h-full w-0 grow overflow-hidden",
+                hasSideContent ? "min-w-96 items-center justify-center" : "",
+              )}
             >
-              {isArray ? renderedChildren[1] : null}
+              {isArray ? renderedChildren[0] : renderedChildren}
             </div>
-          ) : undefined}
-        </m.div>
-      </div>
-    </PreviewWrapperDragContext>
+            {hasSideContent ? (
+              <div
+                className="box-border flex h-full w-[400px] min-w-0 shrink-0 flex-col bg-background px-2 pt-1"
+                onClick={stopPropagation}
+              >
+                {isArray ? renderedChildren[1] : null}
+              </div>
+            ) : undefined}
+          </m.div>
+        </div>
+      </PreviewWrapperDragContext>
+    </LoadedImageSourcesContext>
   )
 }
 
@@ -211,6 +215,7 @@ const HeaderActions: FC<{
   isVideo: boolean
 }> = ({ src, isVideo }) => {
   const { t } = useTranslation(["shortcuts", "common"])
+  const loadedSources = use(LoadedImageSourcesContext)
   const image = useImageSrc(isVideo ? undefined : src)
 
   const { dismiss } = useCurrentModal()
@@ -239,7 +244,7 @@ const HeaderActions: FC<{
           className={GLASS_BUTTON_CLASS}
           description={t("common:words.download")}
           onClick={() => {
-            ipcServices?.app.download(image.src ?? src, src)
+            ipcServices?.app.download(loadedSources?.get(src) ?? image.src ?? src, src)
           }}
         >
           <i className="i-mgc-download-2-cute-re" />
@@ -452,6 +457,7 @@ const FallbackableImage: FC<
     setIsAllError(false)
   }
 
+  const loadedSources = use(LoadedImageSourcesContext)
   const image = useImageSrc(currentSrc)
   const handleError = useCallback(() => {
     if (image.fallBack()) return
@@ -472,7 +478,10 @@ const FallbackableImage: FC<
           alt={t("media.preview")}
           loading={loading}
           highResLoaded={!isLoading}
-          onLoad={() => setIsLoading(false)}
+          onLoad={() => {
+            if (image.src) loadedSources?.set(src, image.src)
+            setIsLoading(false)
+          }}
           onError={handleError}
           onZoomChange={onZoomChange}
         />
