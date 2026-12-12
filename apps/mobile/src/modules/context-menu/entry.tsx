@@ -1,6 +1,7 @@
 import type { FeedViewType } from "@follow/constants"
 import { useIsEntryStarred } from "@follow/store/collection/hooks"
 import { collectionSyncService } from "@follow/store/collection/store"
+import { FEED_COLLECTION_LIST } from "@follow/store/constants/app"
 import { getEntry } from "@follow/store/entry/getter"
 import { useEntry } from "@follow/store/entry/hooks"
 import { getMarkReadTimeRange } from "@follow/store/entry/utils"
@@ -100,6 +101,7 @@ export const EntryItemContextMenu = ({
   const { t } = useTranslation()
   const selectedView = useSelectedView()
   const selectedFeed = useSelectedFeed()
+  const isCollection = selectedFeed.type === "feed" && selectedFeed.id === FEED_COLLECTION_LIST
   const isLoggedIn = useIsLoggedIn()
   const currentIsTimelineSource = useIsTimelineEntrySource()
   const isTimelineSource = isTimelineSourceOverride ?? currentIsTimelineSource
@@ -150,69 +152,71 @@ export const EntryItemContextMenu = ({
           )}
         </ContextMenu.Preview>
 
-        {isLoggedIn && (
-          <>
-            <ContextMenu.Item
-              key="MarkAsReadAbove"
-              onSelect={() => {
-                const payload = getFetchEntryPayload(selectedFeed, selectedView)
-                const { publishedAt } = entry
-                unreadSyncService.markBatchAsRead({
-                  view: selectedView,
-                  filter: payload,
-                  time: getMarkReadTimeRange({
-                    entryId: id,
-                    publishedAt,
-                    position: "above",
-                    sortOrder,
-                  }),
-                })
-              }}
-            >
-              <ContextMenu.ItemIcon
-                ios={{
-                  name: "arrow.up",
-                }}
-              />
-              <ContextMenu.ItemTitle>
-                {t("operation.mark_all_as_read_which", {
-                  which: t("operation.mark_all_as_read_which_above"),
-                })}
-              </ContextMenu.ItemTitle>
-            </ContextMenu.Item>
+        {isCollection
+          ? readItem
+          : isLoggedIn && (
+              <>
+                <ContextMenu.Item
+                  key="MarkAsReadAbove"
+                  onSelect={() => {
+                    const payload = getFetchEntryPayload(selectedFeed, selectedView)
+                    const { publishedAt } = entry
+                    unreadSyncService.markBatchAsRead({
+                      view: selectedView,
+                      filter: payload,
+                      time: getMarkReadTimeRange({
+                        entryId: id,
+                        publishedAt,
+                        position: "above",
+                        sortOrder,
+                      }),
+                    })
+                  }}
+                >
+                  <ContextMenu.ItemIcon
+                    ios={{
+                      name: "arrow.up",
+                    }}
+                  />
+                  <ContextMenu.ItemTitle>
+                    {t("operation.mark_all_as_read_which", {
+                      which: t("operation.mark_all_as_read_which_above"),
+                    })}
+                  </ContextMenu.ItemTitle>
+                </ContextMenu.Item>
 
-            {readItem}
+                {readItem}
 
-            <ContextMenu.Item
-              key="MarkAsReadBelow"
-              onSelect={() => {
-                const payload = getFetchEntryPayload(selectedFeed, selectedView)
-                const { publishedAt } = entry
-                unreadSyncService.markBatchAsRead({
-                  view: selectedView,
-                  filter: payload,
-                  time: getMarkReadTimeRange({
-                    entryId: id,
-                    publishedAt,
-                    position: "below",
-                    sortOrder,
-                  }),
-                })
-              }}
-            >
-              <ContextMenu.ItemIcon
-                ios={{
-                  name: "arrow.down",
-                }}
-              />
-              <ContextMenu.ItemTitle>
-                {t("operation.mark_all_as_read_which", {
-                  which: t("operation.mark_all_as_read_which_below"),
-                })}
-              </ContextMenu.ItemTitle>
-            </ContextMenu.Item>
-          </>
-        )}
+                <ContextMenu.Item
+                  key="MarkAsReadBelow"
+                  onSelect={() => {
+                    const payload = getFetchEntryPayload(selectedFeed, selectedView)
+                    const { publishedAt } = entry
+                    unreadSyncService.markBatchAsRead({
+                      view: selectedView,
+                      filter: payload,
+                      time: getMarkReadTimeRange({
+                        entryId: id,
+                        publishedAt,
+                        position: "below",
+                        sortOrder,
+                      }),
+                    })
+                  }}
+                >
+                  <ContextMenu.ItemIcon
+                    ios={{
+                      name: "arrow.down",
+                    }}
+                  />
+                  <ContextMenu.ItemTitle>
+                    {t("operation.mark_all_as_read_which", {
+                      which: t("operation.mark_all_as_read_which_below"),
+                    })}
+                  </ContextMenu.ItemTitle>
+                </ContextMenu.Item>
+              </>
+            )}
 
         {starItem}
 
