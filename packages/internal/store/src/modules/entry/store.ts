@@ -479,9 +479,10 @@ class EntrySyncServices {
     }
 
     const entries = apiMorph.toEntryList(res.data)
-    const entriesInDB = await EntryService.getEntryMany(entries.map((e) => e.id))
+    const cached = await EntryService.getEntryMany(entries.map((e) => e.id))
+    const entriesInDB = new Map(cached.map((entry) => [entry.id, entry]))
     for (const entry of entries) {
-      const entryInDB = entriesInDB.find((e) => e.id === entry.id)
+      const entryInDB = entriesInDB.get(entry.id)
       if (entryInDB) {
         entry.content ??= entryInDB.content
         entry.readabilityContent = entryInDB.readabilityContent

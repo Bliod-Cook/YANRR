@@ -116,7 +116,10 @@ describe("entrySyncServices.fetchEntries", () => {
   it("social content survives a page load", async () => {
     const item = createCollectionResponseItem(1)
     const entries = { ...item.entries, content: "<p>live</p>" }
-    entryGetManyMock.mockResolvedValue([{ id: entries.id, content: "stale" }])
+    entryGetManyMock.mockResolvedValue([
+      { id: "different", content: "unrelated" },
+      { id: entries.id, content: "stale" },
+    ])
     listEntriesMock.mockResolvedValue({
       data: [{ ...item, entries, feeds: { ...item.feeds, type: "feed" } }],
     })

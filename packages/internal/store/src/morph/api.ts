@@ -149,7 +149,10 @@ class APIMorph {
         id: item.entries.id,
         title: item.entries.title,
         url: item.entries.url,
-        content: item.entries.content ?? null,
+        content:
+          "content" in item.entries && typeof item.entries.content === "string"
+            ? item.entries.content
+            : null,
         readabilityContent: null,
         description: item.entries.description,
         guid: item.entries.guid,
