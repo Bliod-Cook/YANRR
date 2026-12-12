@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 
 use super::{
     entries::{INBOX_TIMELINE, Params, Scope, TIMELINE},
-    error::{ApiJson, ApiQuery, ApiResult, single_view},
+    error::{ApiError, ApiJson, ApiQuery, ApiResult, single_view},
     inboxes,
     response::{ok, synced},
     session::AuthUser,
@@ -187,17 +187,20 @@ pub struct ReadAllBody {
 impl ReadAllBody {
     /// Conditions on `e` for entries published between `startTime` and `endTime` and inserted before
     /// `insertedBefore`, all in milliseconds.
-    fn time_range(&self, params: &mut Params) -> String {
+    fn time_range(&self, params: &mut Params) -> ApiResult<String> {
         let mut sql = String::new();
-        let mut time = |column: &str, operator: &str, millis: Option<i64>| {
-            if let Some(time) = millis.and_then(DateTime::from_timestamp_millis) {
+        let mut time = |column: &str, operator: &str, millis: Option<i64>| -> ApiResult<()> {
+            if let Some(ms) = millis {
+                let time = DateTime::from_timestamp_millis(ms)
+                    .ok_or_else(|| ApiError::validation("Invalid time bound".into()))?;
                 sql += &format!(" AND {column} {operator} {}", params.bind(time));
             }
+            Ok(())
         };
-        time("e.published_at", ">=", self.start_time);
-        time("e.published_at", "<=", self.end_time);
-        time("e.inserted_at", "<", self.inserted_before);
-        sql
+        time("e.published_at", ">=", self.start_time)?;
+        time("e.published_at", "<=", self.end_time)?;
+        time("e.inserted_at", "<", self.inserted_before)?;
+        Ok(sql)
     }
 }
 
@@ -211,7 +214,7 @@ pub async fn mark_all_read(
     let mut params = Params(vec![user.id.clone().into()]);
     let mut feed_flips = Vec::new();
     if let Some(scope) = body.scope.condition(&mut params) {
-        let time_range = body.time_range(&mut params);
+        let time_range = body.time_range(&mut params)?;
         let sql = format!(
             "DELETE FROM unreads WHERE user_id = $1
                 AND entry_id IN (SELECT e.id {TIMELINE} WHERE {scope}{time_range})
@@ -226,7 +229,7 @@ pub async fn mark_all_read(
     let mut params = Params(vec![user.id.clone().into()]);
     let mut inbox_flips = Vec::new();
     if let Some(scope) = body.scope.inbox_condition(&mut params) {
-        let condition = scope + &body.time_range(&mut params);
+        let condition = scope + &body.time_range(&mut params)?;
         inbox_flips = flip_inbox(&txn, true, &condition, params).await?;
     }
     let mut actions = flipped(&user.id, true, false, &feed_flips);

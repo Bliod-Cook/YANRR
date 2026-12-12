@@ -255,3 +255,13 @@ async fn inbox_read_marks_and_counts() {
         ]
     );
 }
+
+#[tokio::test]
+async fn invalid_bounds_never_expand_a_bulk_read() {
+    let app = TestApp::spawn().await;
+    app.sign_up("alice@example.com").await;
+    for field in ["startTime", "endTime", "insertedBefore"] {
+        let res = app.post("/api/reads/all", json!({ field: i64::MIN })).await;
+        assert_eq!(res.status(), 400);
+    }
+}
