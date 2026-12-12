@@ -145,6 +145,14 @@ class EntryActions implements Hydratable {
             ? { ...entry, read: readOverride }
             : entry
 
+        const previous = draft.data[nextEntry.id]
+        if (
+          previous &&
+          (previous.feedId !== nextEntry.feedId || previous.inboxHandle !== nextEntry.inboxHandle)
+        ) {
+          if (previous.inboxHandle) draft.entryIdByInbox[previous.inboxHandle]?.delete(nextEntry.id)
+          else if (previous.feedId) draft.entryIdByFeed[previous.feedId]?.delete(nextEntry.id)
+        }
         draft.entryIdSet.add(nextEntry.id)
         draft.data[nextEntry.id] = nextEntry
 
