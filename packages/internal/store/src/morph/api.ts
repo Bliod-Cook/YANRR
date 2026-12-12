@@ -149,7 +149,7 @@ class APIMorph {
         id: item.entries.id,
         title: item.entries.title,
         url: item.entries.url,
-        content: null,
+        content: item.entries.content ?? null,
         readabilityContent: null,
         description: item.entries.description,
         guid: item.entries.guid,

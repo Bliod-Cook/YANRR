@@ -112,6 +112,17 @@ describe("entrySyncServices.fetchEntries", () => {
     } as unknown as FollowAPI)
   })
 
+  it("social content survives a page load", async () => {
+    const item = createCollectionResponseItem(1)
+    const entries = { ...item.entries, content: "<p>live</p>" }
+    entryGetManyMock.mockResolvedValue([{ id: entries.id, content: "stale" }])
+    listEntriesMock.mockResolvedValue({
+      data: [{ ...item, entries, feeds: { ...item.feeds, type: "feed" } }],
+    })
+    await entrySyncServices.fetchEntries({ view: FeedViewType.SocialMedia })
+    expect(useEntryStore.getState().data[entries.id]?.content).toBe(entries.content)
+  })
+
   it("keeps known collection entries when the first collection page can have more pages", async () => {
     useCollectionStore.setState({
       collections: Object.fromEntries(

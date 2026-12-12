@@ -483,7 +483,7 @@ class EntrySyncServices {
     for (const entry of entries) {
       const entryInDB = entriesInDB.find((e) => e.id === entry.id)
       if (entryInDB) {
-        entry.content = entryInDB.content
+        entry.content ??= entryInDB.content
         entry.readabilityContent = entryInDB.readabilityContent
         entry.readabilityUpdatedAt = entryInDB.readabilityUpdatedAt
       }
