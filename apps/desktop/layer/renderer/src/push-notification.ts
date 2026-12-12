@@ -6,11 +6,7 @@ import { getMessaging, getToken } from "firebase/messaging"
 
 import { setAppMessagingToken } from "./atoms/app"
 import { followClient } from "./lib/api-client"
-import {
-  isWebPushRegistrationCurrent,
-  rememberWebPushRegistration,
-  WEB_PUSH_CHANNEL,
-} from "./lib/web-push-registration"
+import { registerWebPush, startWebPushRegistration } from "./lib/web-push-registration"
 import { router } from "./router"
 
 const firebaseConfig = env.VITE_FIREBASE_CONFIG ? JSON.parse(env.VITE_FIREBASE_CONFIG) : null
@@ -20,6 +16,7 @@ export async function registerWebPushNotifications() {
     return
   }
   try {
+    const started = startWebPushRegistration()
     const user = whoami()
     if (!user) {
       return
@@ -53,13 +50,9 @@ export async function registerWebPushNotifications() {
 
     // Registering again is only needed when the token changed or another browser took over
     // the channel since this one registered.
-    if (!isWebPushRegistrationCurrent(user.id, token)) {
-      const response = await followClient.api.messaging.createToken({
-        token,
-        channel: WEB_PUSH_CHANNEL,
-      })
-      rememberWebPushRegistration({ userId: user.id, token, syncId: response.lastSyncId })
-    }
+    await registerWebPush(user.id, token, started, (body) =>
+      followClient.api.messaging.createToken(body),
+    )
 
     setAppMessagingToken(token)
 

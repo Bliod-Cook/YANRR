@@ -72,7 +72,7 @@ export const rememberWebPushRegistration = ({
   /** Missing when the server has no change log; the registration is then not remembered. */
   syncId: number | undefined
 }) => {
-  write(syncId === undefined ? null : { userId, token, syncId })
+  write({ userId, token, syncId: syncId ?? 0, stale: syncId === undefined })
 }
 
 /** Call after the sync engine caught up, so a takeover by another browser is already known. */
@@ -85,6 +85,33 @@ export const isWebPushRegistrationCurrent = (userId: string, token: string) => {
     registration.userId === userId &&
     registration.token === token
   )
+}
+
+let generation = 0
+let registering: Promise<void> | undefined
+export const startWebPushRegistration = () => generation
+
+export const registerWebPush = async (
+  userId: string,
+  token: string,
+  started: number,
+  createToken: (body: { token: string; channel: "web" }) => Promise<{ lastSyncId?: number }>,
+) => {
+  if (started !== generation || isWebPushRegistrationCurrent(userId, token)) return
+  registering = createToken({ token, channel: WEB_PUSH_CHANNEL }).then(({ lastSyncId }) => {
+    rememberWebPushRegistration({ userId, token, syncId: lastSyncId })
+  })
+  await registering
+}
+
+export const unregisterWebPush = async (remove: (body: { token: string }) => Promise<unknown>) => {
+  generation++
+  await registering?.catch(() => {})
+  const registration = read()
+  if (registration) {
+    await remove({ token: registration.token })
+    write(null)
+  }
 }
 
 registerSyncModel("messaging", {

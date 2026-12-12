@@ -1,10 +1,12 @@
 import { createAppAuthClient } from "@follow/shared/auth"
 import { registerGlobalContext } from "@follow/shared/bridge"
 import { env } from "@follow/shared/env.desktop"
+import { api } from "@follow/store/context"
 import { getApiUrl } from "@follow/utils/server-url"
 
 import { ipcServices } from "./client"
 import { unregisterPushToken } from "./push-token"
+import { unregisterWebPush } from "./web-push-registration"
 
 // The auth client takes web addresses only, and the desktop app's API has none: it is on the
 // page's own origin, where the main process answers for the server (see `api-client`). So the
@@ -48,6 +50,18 @@ export const endSession = async () => {
     await unregisterPushToken().catch(() => {})
     await ipcServices.auth.signOut()
     return { error: null }
+  }
+  await unregisterWebPush((body) => api().messaging.deleteToken(body, { timeout: 5000 })).catch(
+    () => {},
+  )
+  if (typeof navigator !== "undefined" && navigator.serviceWorker) {
+    await navigator.serviceWorker
+      .getRegistration()
+      .then(async (registration) => {
+        const subscription = await registration?.pushManager?.getSubscription()
+        await subscription?.unsubscribe()
+      })
+      .catch(() => {})
   }
   const { error } = await authClient.signOut()
   return { error }

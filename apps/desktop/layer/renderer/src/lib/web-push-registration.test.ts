@@ -1,11 +1,14 @@
 import { getSyncModelHandler } from "@follow/store/sync/model-registry"
 import { setSyncEngineActive } from "@follow/store/sync/sync-status"
 import type { SyncAction } from "@follow/store/sync/types"
-import { afterEach, beforeEach, describe, expect, test } from "vitest"
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest"
 
 import {
   isWebPushRegistrationCurrent,
+  registerWebPush,
   rememberWebPushRegistration,
+  startWebPushRegistration,
+  unregisterWebPush,
   WEB_PUSH_CHANNEL,
 } from "./web-push-registration"
 
@@ -27,6 +30,25 @@ describe("web push registration", () => {
   afterEach(() => {
     setSyncEngineActive(false)
     localStorage.clear()
+  })
+
+  test("sign-out waits for an in-flight registration before removing its token", async () => {
+    const calls: string[] = []
+    const createToken = vi.fn(async () => {
+      await Promise.resolve()
+      calls.push("register")
+      return { lastSyncId: 12 }
+    })
+    const deleteToken = vi.fn(async ({ token }: { token: string }) => {
+      calls.push(token)
+    })
+    const generation = startWebPushRegistration()
+    const pending = registerWebPush("user-1", "browser", generation, createToken)
+    await unregisterWebPush(deleteToken)
+    await pending
+    await registerWebPush("user-1", "late", generation, createToken)
+    expect(calls).toEqual(["register", "browser"])
+    expect(isWebPushRegistrationCurrent("user-1", "browser")).toBe(false)
   })
 
   test("a remembered registration makes the next launch skip the request", () => {
