@@ -206,7 +206,7 @@ async fn insert(
     let entries = update.new_entries(HashSet::new()).await?;
     let txn = state.db.begin().await?;
     let feed = find_or_create(&txn, update.moved_to.as_deref().unwrap_or(url)).await?;
-    let stored = store(&txn, feed.id, update, entries).await?;
+    let stored = store(&txn, feed.id, update, entries, None).await?;
     stored.commit(state, txn).await
 }
 
@@ -299,7 +299,7 @@ async fn refresh(
     let entries = update.new_entries(known).await?;
     let txn = state.db.begin().await?;
     let stored = match moved_to {
-        None => store(&txn, feed.id, update, entries).await?,
+        None => store(&txn, feed.id, update, entries, None).await?,
         Some(url) => moved(&txn, feed, url, update, entries).await?,
     };
     stored.commit(state, txn).await?;
@@ -327,24 +327,16 @@ async fn moved(
             ..Default::default()
         };
         renamed.update(txn).await?;
-        return store(txn, feed.id, update, entries).await;
+        return store(txn, feed.id, update, entries, None).await;
     };
     // Addresses redirecting to each other lead back here; that is no move.
     let target = subscriptions::resolve(txn, found.id)
         .await?
         .filter(|target| target.id != feed.id);
     let Some(target) = target else {
-        return store(txn, feed.id, update, entries).await;
+        return store(txn, feed.id, update, entries, None).await;
     };
-    let mut stored = store(txn, target.id, update, entries).await?;
-    let migrated = feed::ActiveModel {
-        migrate_to: Set(Some(target.id)),
-        ..checked(feed.id)
-    };
-    migrated.update(txn).await?;
-    let moved = subscriptions::migrate(txn, feed.id, &stored.feed).await?;
-    stored.actions.extend(moved);
-    Ok(stored)
+    store(txn, target.id, update, entries, Some(feed.id)).await
 }
 
 /// A fetched and parsed feed.
@@ -545,10 +537,11 @@ impl Stored {
 /// Writes the feed's metadata and those of `entries` it has not stored, and hands these to its subscribers; run it
 /// in the caller's transaction, which records the actions.
 async fn store(
-    db: &impl ConnectionTrait,
+    db: &DatabaseTransaction,
     feed_id: i64,
     update: Update,
     entries: Vec<ParsedEntry>,
+    moved_from: Option<i64>,
 ) -> Result<Stored, DbErr> {
     let Update {
         feed: parsed,
@@ -569,6 +562,20 @@ async fn store(
     }
     .update(db)
     .await?;
+    // Move existing entries and subscribers first, so only genuinely new items
+    // trigger rules and every subscriber sees them exactly once.
+    let actions = match moved_from {
+        Some(old) => {
+            feed::ActiveModel {
+                migrate_to: Set(Some(feed.id)),
+                ..checked(old)
+            }
+            .update(db)
+            .await?;
+            subscriptions::migrate(db, old, &feed).await?
+        }
+        None => Vec::new(),
+    };
     // Clients send timestamps back as cursors with millisecond precision, so that is all that is stored.
     let now = Utc::now().trunc_subsecs(3);
     let entries: Vec<_> = entries
@@ -591,7 +598,7 @@ async fn store(
     search::enqueue(db, &new.iter().map(|entry| entry.id).collect::<Vec<_>>()).await?;
     let mut stored = Stored {
         feed,
-        actions: Vec::new(),
+        actions,
         deliveries: Vec::new(),
         transcriptions: HashSet::new(),
         entries: new,

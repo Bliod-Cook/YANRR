@@ -709,3 +709,40 @@ async fn merging_a_duplicate_episode_reuses_its_transcription() {
     assert!(!yanrr::transcription::run_next(&app.state).await.unwrap());
     assert_eq!(f.requests(SUBMIT).len(), 1);
 }
+
+#[tokio::test]
+async fn moved_subscribers_rules_apply_to_the_first_target_refresh() {
+    let f = Fixtures::spawn().await;
+    let app = server(f.url(""), "secret".into()).await;
+    episode(&app, &f, AUDIO, 4).await;
+    let source = json(app.post("/api/entries", json!({})).await).await;
+    let feed_id = source["data"][0]["feeds"]["id"]
+        .as_str()
+        .unwrap()
+        .parse()
+        .unwrap();
+    f.set(
+        "/target",
+        Reply::Body(json_feed(json!([{"id":"previous","title":"old"}]))),
+    );
+    yanrr::fetch::add_feed(&app.state, &f.url("/target"))
+        .await
+        .unwrap();
+    let rule = json!({"name":"Podcast","condition":[],"result":{"transcription":true,"star":true}});
+    assert!(
+        app.put("/api/actions", json!({"rules":[rule]}))
+            .await
+            .status()
+            .is_success()
+    );
+    let new =
+        json!({"id":"second","title":"New","attachments":[{"url":AUDIO,"mime_type":"audio/mpeg"}]});
+    f.set("/target", Reply::Body(json_feed(json!([new]))));
+    f.set("/show", Reply::MovedTo("/target"));
+    yanrr::fetch::refresh_feed(&app.state, feed_id)
+        .await
+        .unwrap();
+    assert_eq!(job(&app).await.0, "queued");
+    let stars = json(app.post("/api/entries", json!({"isCollection":true})).await).await;
+    assert_eq!(stars["data"][0]["entries"]["title"], "New");
+}
