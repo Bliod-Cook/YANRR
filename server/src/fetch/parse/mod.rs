@@ -338,6 +338,18 @@ mod tests {
     }
 
     #[test]
+    fn json_plain_text_is_literal() {
+        let json = br#"{"version":"https://jsonfeed.org/version/1","items":[
+            {"id":"one","content_text":"<b>A & B</b>\r\nnext"}
+        ]}"#;
+        let posts = entries(json, "https://example.com/feed");
+        assert_eq!(
+            posts[0].content.as_deref(),
+            Some("&lt;b&gt;A &amp; B&lt;/b&gt;<br>next")
+        );
+    }
+
+    #[test]
     fn parses_rss2() {
         let feed = parse(&fixture("rss2.xml"), "https://example.com/feed.xml").unwrap();
 

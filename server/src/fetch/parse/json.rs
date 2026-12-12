@@ -110,7 +110,15 @@ fn draft(item: Item) -> Draft {
         title: item.title,
         url: item.url,
         summary: item.summary,
-        content: item.content_html.or(item.content_text),
+        content: item.content_html.or_else(|| {
+            item.content_text.map(|text| {
+                text.replace('&', "&amp;")
+                    .replace('<', "&lt;")
+                    .replace('>', "&gt;")
+                    .replace("\r\n", "\n")
+                    .replace(['\r', '\n'], "<br>")
+            })
+        }),
         authors: item
             .authors
             .into_iter()
