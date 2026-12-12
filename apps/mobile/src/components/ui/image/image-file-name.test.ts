@@ -19,4 +19,22 @@ describe("getImageFileName", () => {
       getImageFileName("https://example.com/icon.svg#top", Uint8Array.from(ascii("<svg"))),
     ).toBe("icon.svg")
   })
+
+  it("checks the 255-byte limit after applying the detected extension", () => {
+    const stem = "a".repeat(251)
+    const url = `https://cdn.example.com/${stem}.jpg`
+    expect(getImageFileName(url, JPEG)).toBe(`${stem}.jpg`)
+    expect(getImageFileName(url, WEBP)).toMatch(/^image-[\w-]+\.webp$/)
+  })
+
+  it("keeps the URL extension for unknown formats only if it fits the short name", () => {
+    const token = "a".repeat(342)
+    const head = Uint8Array.from(ascii("<svg"))
+    expect(getImageFileName(`https://cdn.example.com/${token}.svg`, head)).toMatch(
+      /^image-[\w-]+\.svg$/,
+    )
+    expect(getImageFileName(`https://cdn.example.com/image.${token}`, head)).toMatch(
+      /^image-[\w-]+$/,
+    )
+  })
 })
