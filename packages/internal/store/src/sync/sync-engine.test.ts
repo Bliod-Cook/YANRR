@@ -219,6 +219,38 @@ describe("syncEngine", () => {
     vi.restoreAllMocks()
   })
 
+  it("does not resurrect a confirmed operation after a failed local deletion", async () => {
+    await seedCursor(5)
+    await follow(feedSubscription("feed-1"))
+    await seedEntries(createEntry("entry1", "feed-1"))
+    await seedUnread({ "feed-1": 1 })
+    const writes: string[] = []
+    provideApi({
+      reads: {
+        markAsRead: vi.fn(async () => {
+          writes.push("read")
+          return { code: 0, lastSyncId: 6 }
+        }),
+        markAsUnread: vi.fn(async () => {
+          writes.push("unread")
+          return { code: 0, lastSyncId: 7 }
+        }),
+      },
+    })
+    vi.spyOn(SyncTransactionService, "deleteMany").mockRejectedValueOnce(new Error("db busy"))
+    await unreadSyncService.markEntriesAsRead(["entry1"])
+    await transactionQueue.flush()
+    await unreadSyncService.markEntryAsUnread("entry1")
+    await transactionQueue.flush()
+
+    expect(writes).toEqual(["read", "unread"])
+    expect(await SyncTransactionService.getAll()).toHaveLength(0)
+    await restart()
+    await transactionQueue.flush()
+
+    expect(writes).toEqual(["read", "unread"])
+  })
+
   it("bootstraps on the first pull and stores the server's sync id", async () => {
     stateMock.mockResolvedValue({ code: 0, data: { lastSyncId: 42 } })
     readsGetMock.mockResolvedValue({ code: 0, data: { "feed-1": 3 }, lastSyncId: 42 })

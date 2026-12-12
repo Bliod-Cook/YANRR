@@ -199,6 +199,7 @@ export const defineTransactionKind = <P, R extends ServerSuccess>(
 class TransactionQueue {
   private definitions = new Map<string, TransactionKind<unknown>>()
   private queued: QueuedTransaction[] = []
+  private pendingDeletes: string[] = []
   private inFlight = new Set<string>()
   private acknowledged: AcknowledgedTransaction[] = []
   private flushing: Promise<void> | null = null
@@ -513,6 +514,7 @@ class TransactionQueue {
       record.resolve()
     }
     this.queued = []
+    this.pendingDeletes = []
     this.inFlight.clear()
     this.acknowledged = []
     this.attempts = 0
@@ -524,7 +526,19 @@ class TransactionQueue {
   }
 
   private async runFlush() {
-    while (this.queued.length > 0) {
+    while (this.queued.length > 0 || this.pendingDeletes.length > 0) {
+      if (this.pendingDeletes.length > 0) {
+        try {
+          await SyncTransactionService.deleteMany(this.pendingDeletes)
+          this.pendingDeletes = []
+        } catch (error) {
+          console.error("[transaction-queue] failed to clear the outbox", error)
+          this.attempts++
+          this.scheduleRetry()
+          return
+        }
+        continue
+      }
       if (!isOnline() || this.paused) return
 
       // The credentials may belong to another account than the one that made the change, as
@@ -646,9 +660,7 @@ class TransactionQueue {
       console.error(`[transaction-queue] failed to persist ${definition.kind}`, error)
     }
 
-    await SyncTransactionService.deleteMany(batch.map((record) => record.id)).catch((error) => {
-      console.error("[transaction-queue] failed to remove transactions from the outbox", error)
-    })
+    this.pendingDeletes = batch.map((record) => record.id)
 
     // The sync engine may already be past this id, for instance when a pull overtook the response.
     this.pruneAcknowledged()
@@ -681,7 +693,7 @@ class TransactionQueue {
       }
     }
 
-    await SyncTransactionService.deleteMany(batch.map((record) => record.id)).catch(noop)
+    this.pendingDeletes = batch.map((record) => record.id)
     this.touch()
 
     for (const record of batch) {
