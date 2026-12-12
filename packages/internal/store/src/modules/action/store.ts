@@ -263,6 +263,14 @@ class ActionActions implements Hydratable {
    * elsewhere.
    */
   async setSavedRules(rules: ActionRules, version: ActionRulesVersion) {
+    const confirmed = await this.readConfirmedRules()
+    if (confirmed?.version && version && Date.parse(confirmed.version) > Date.parse(version)) {
+      // Later edits still belong to the version just saved. A subsequent save must detect the conflict.
+      if (useActionStore.getState().rules === rules)
+        this.showConfirmedRules(confirmed.rules, confirmed.version)
+      else this.loadedVersion = version
+      return
+    }
     if (useActionStore.getState().rules === rules) {
       this.showConfirmedRules(rules, version)
     } else {

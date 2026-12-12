@@ -63,6 +63,42 @@ describe("action rules and the sync engine", () => {
     registerSyncEngine(null)
   })
 
+  it("keeps the later remote rules when the local save response is delayed", async () => {
+    registerSyncEngine(engine(true))
+    const change = (id: number, name: string, updatedAt: string): SyncAction => ({
+      id,
+      model: "action",
+      modelId: null,
+      action: "U",
+      data: { rules: [rule(name)], updatedAt },
+      createdAt: updatedAt,
+    })
+    const handler = getSyncModelHandler("action")!
+    await handler.apply(change(1, "Original", V1))
+    actionActions.patchRule(0, { name: "Mine" })
+    let release!: () => void
+    const blocked = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    putMock.mockImplementation(async () => {
+      await blocked
+      return { code: 0, updatedAt: V2, lastSyncId: 2 }
+    })
+    const saving = actionSyncService.saveRules()
+    await handler.apply(change(2, "Mine", V2))
+    await handler.apply(change(3, "Other device", V3))
+    expect(JSON.parse(documents.get("model:action")!).updatedAt).toBe(V3)
+    release()
+    await saving
+    await actionSyncService.ensureRules()
+    expect({
+      title: useActionStore.getState().rules[0]?.name,
+      dirty: useActionStore.getState().isDirty,
+      version: actionActions.getLoadedVersion(),
+      onDisk: JSON.parse(documents.get("model:action")!).updatedAt,
+    }).toEqual({ title: "Other device", dirty: false, version: V3, onDisk: V3 })
+  })
+
   it("requests the rules without a sync engine and stores what the server answered", async () => {
     getMock.mockResolvedValue({
       code: 0,
