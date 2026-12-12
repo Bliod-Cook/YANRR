@@ -1,7 +1,5 @@
 import "./global.css"
 import "./polyfill"
-// Before any module that opens the database
-import "./initialize/scheduled-local-data-reset"
 
 import {
   apiContext,
@@ -22,6 +20,9 @@ import { BottomTabProvider } from "./components/layouts/tabbar/BottomTabProvider
 import { ReactNativeTab } from "./components/layouts/tabbar/ReactNativeTab"
 import { Lightbox } from "./components/ui/lightbox/Lightbox"
 import { initializeApp } from "./initialize"
+// Before any module that opens the database
+import { accountResetError } from "./initialize/scheduled-local-data-reset"
+import { setStartupFailed } from "./initialize/startup"
 import { followApi } from "./lib/api-client"
 import { authClient } from "./lib/auth"
 import { initializeI18n } from "./lib/i18n"
@@ -48,7 +49,8 @@ enableFreeze(true)
   cssInterop(Component, { className: "style" })
 })
 
-void initializeApp()
+if (accountResetError) setStartupFailed(accountResetError)
+else void initializeApp()
 // Its only consumer is the debug screen, which exists in development builds only
 if (__DEV__) registerSitemap()
 initializeI18n()

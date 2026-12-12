@@ -57,6 +57,17 @@ describe("local data reset", () => {
     vi.useRealTimers()
   })
 
+  it("reports an account reset failure and retries on the next launch", async () => {
+    vi.spyOn(console, "error").mockImplementationOnce(() => {})
+    scheduleLocalDataReset("account")
+    mocks.failingDelete = databaseFile("follow.db")
+    const { accountResetError } = await import("../initialize/scheduled-local-data-reset")
+    expect(accountResetError).toBeInstanceOf(Error)
+    mocks.failingDelete = null
+    expect(applyScheduledLocalDataReset()).toBeUndefined()
+    expect(mocks.files.has(databaseFile("follow.db"))).toBe(false)
+  })
+
   it("leaves the database alone until a reset is scheduled", () => {
     applyScheduledLocalDataReset()
 

@@ -76,6 +76,7 @@ export const applyScheduledLocalDataReset = () => {
   } catch (error) {
     // The reset stays scheduled, so the next launch tries again
     console.error("[local-data-reset] failed to delete the local data", error)
+    if (scope === "account") return error instanceof Error ? error : new Error(String(error))
     return
   }
   Storage.removeItemSync(RESET_SCHEDULED_KEY)
