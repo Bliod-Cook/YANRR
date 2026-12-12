@@ -251,6 +251,26 @@ describe("syncEngine", () => {
     expect(writes).toEqual(["read", "unread"])
   })
 
+  it("later unread within the same delta as the acknowledged read", async () => {
+    await seedCursor(120)
+    deltaMock.mockResolvedValue(deltaResponse([], { lastSyncId: 120 }))
+    await syncEngine.pull("interval")
+    await seedUnread({ "feed-1": 1 })
+    await seedEntries(createEntry("entry1", "feed-1"))
+    provideApi({ reads: { markAsRead: vi.fn(async () => ({ code: 0, lastSyncId: 121 })) } })
+    await unreadSyncService.markEntriesAsRead(["entry1"])
+    await transactionQueue.flush()
+    deltaMock.mockResolvedValue(
+      deltaResponse([
+        readAction(121, ["entry1"], { "feed-1": 1 }),
+        readAction(122, ["entry1"], { "feed-1": 1 }, false),
+      ]),
+    )
+    await syncEngine.pull("ack")
+
+    expect(useEntryStore.getState().data.entry1?.read).toBe(false)
+  })
+
   it("bootstraps on the first pull and stores the server's sync id", async () => {
     stateMock.mockResolvedValue({ code: 0, data: { lastSyncId: 42 } })
     readsGetMock.mockResolvedValue({ code: 0, data: { "feed-1": 3 }, lastSyncId: 42 })

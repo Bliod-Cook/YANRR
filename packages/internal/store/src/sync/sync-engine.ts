@@ -602,7 +602,7 @@ class SyncEngine {
     if (!isRecord(action.data) || !Array.isArray(action.data.entryIds)) return
     const data = action.data as unknown as TimelineReadActionData
     // A pending local transaction on the same entry wins over the remote change.
-    const overlays = transactionQueue.getOverlays()
+    const overlays = transactionQueue.getOverlays(action.id)
     for (const entryId of data.entryIds) {
       const override = overlays.get(entryReadOverlayKey(entryId))
       if (typeof override !== "boolean" || override === data.read) {

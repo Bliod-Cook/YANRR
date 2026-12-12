@@ -367,20 +367,21 @@ class TransactionQueue {
   }
 
   /** Latest overlay value per key, from pending transactions and recently acknowledged ones. */
-  getOverlays(): ReadonlyMap<string, unknown> {
+  getOverlays(afterSyncId = 0): ReadonlyMap<string, unknown> {
     this.pruneAcknowledged()
-    if (this.overlayCache?.version === this.version) {
+    const cacheable = afterSyncId === 0 || this.acknowledged.length === 0
+    if (cacheable && this.overlayCache?.version === this.version) {
       return this.overlayCache.overlays
     }
     const overlays = new Map<string, unknown>()
-    for (const record of this.activeRecords()) {
+    for (const record of this.activeRecords(afterSyncId)) {
       const entries = record.definition.overlays?.(record.payload)
       if (!entries) continue
       for (const entry of entries) {
         overlays.set(entry.key, entry.value)
       }
     }
-    this.overlayCache = { version: this.version, overlays }
+    if (cacheable) this.overlayCache = { version: this.version, overlays }
     return overlays
   }
 
@@ -746,8 +747,11 @@ class TransactionQueue {
     }
   }
 
-  private activeRecords(): AcknowledgedRecord[] {
-    return [...this.acknowledged.map((item) => item.record), ...this.queued]
+  private *activeRecords(afterSyncId: number): Iterable<AcknowledgedRecord> {
+    for (const item of this.acknowledged) {
+      if (item.syncId === undefined || item.syncId > afterSyncId) yield item.record
+    }
+    yield* this.queued
   }
 
   private pruneAcknowledged() {
