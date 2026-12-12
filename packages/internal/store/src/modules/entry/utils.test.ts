@@ -58,10 +58,10 @@ describe("getMarkReadTimeRange", () => {
   })
 
   test.each([
-    ["desc", "above", { startTime: 101, endTime: 1_000 }],
-    ["desc", "below", { startTime: 1, endTime: 99 }],
-    ["asc", "above", { startTime: 1, endTime: 99 }],
-    ["asc", "below", { startTime: 101, endTime: 1_000 }],
+    ["desc", "above", { startTime: 100, startId: "42", endTime: 1_000 }],
+    ["desc", "below", { startTime: 1, endTime: 100, endId: "42" }],
+    ["asc", "above", { startTime: 1, endTime: 100, endId: "42" }],
+    ["asc", "below", { startTime: 100, startId: "42", endTime: 1_000 }],
   ] as const)("uses the %s sort range for entries visually %s", (sortOrder, position, expected) => {
     vi.useFakeTimers()
     vi.setSystemTime(1_000)
@@ -69,6 +69,7 @@ describe("getMarkReadTimeRange", () => {
     expect(
       getMarkReadTimeRange({
         publishedAt: new Date(100),
+        entryId: "42",
         position,
         sortOrder,
       }),

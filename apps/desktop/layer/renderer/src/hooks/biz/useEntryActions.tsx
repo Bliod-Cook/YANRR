@@ -409,13 +409,17 @@ export const useEntryActions = ({ entryId, view }: { entryId: string; view: Feed
       }),
       new EntryActionMenuItem({
         id: COMMAND_ID.entry.readAbove,
-        onClick: runCmdFn(COMMAND_ID.entry.readAbove, [{ publishedAt: entry.publishedAt }]),
+        onClick: runCmdFn(COMMAND_ID.entry.readAbove, [
+          { publishedAt: entry.publishedAt, entryId },
+        ]),
         hide: !!isCollection,
         entryId,
       }),
       new EntryActionMenuItem({
         id: COMMAND_ID.entry.readBelow,
-        onClick: runCmdFn(COMMAND_ID.entry.readBelow, [{ publishedAt: entry.publishedAt }]),
+        onClick: runCmdFn(COMMAND_ID.entry.readBelow, [
+          { publishedAt: entry.publishedAt, entryId },
+        ]),
         hide: !!isCollection,
         entryId,
       }),

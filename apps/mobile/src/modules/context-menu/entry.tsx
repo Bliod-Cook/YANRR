@@ -161,6 +161,7 @@ export const EntryItemContextMenu = ({
                   view: selectedView,
                   filter: payload,
                   time: getMarkReadTimeRange({
+                    entryId: id,
                     publishedAt,
                     position: "above",
                     sortOrder,
@@ -191,6 +192,7 @@ export const EntryItemContextMenu = ({
                   view: selectedView,
                   filter: payload,
                   time: getMarkReadTimeRange({
+                    entryId: id,
                     publishedAt,
                     position: "below",
                     sortOrder,

@@ -181,6 +181,8 @@ pub struct ReadAllBody {
     #[serde(flatten)]
     scope: Scope,
     start_time: Option<i64>,
+    start_id: Option<String>,
+    end_id: Option<String>,
     end_time: Option<i64>,
     inserted_before: Option<i64>,
 }
@@ -201,6 +203,23 @@ impl ReadAllBody {
         time("e.published_at", ">=", self.start_time)?;
         time("e.published_at", "<=", self.end_time)?;
         time("e.inserted_at", "<", self.inserted_before)?;
+        for (bound, key, op) in [
+            (self.start_time, &self.start_id, ">"),
+            (self.end_time, &self.end_id, "<"),
+        ] {
+            if let Some(key) = key {
+                let invalid = || ApiError::validation("Invalid read cursor".into());
+                let instant = bound
+                    .and_then(DateTime::from_timestamp_millis)
+                    .ok_or_else(invalid)?;
+                let id = id::parse(key).ok_or_else(invalid)?;
+                sql += &format!(
+                    " AND (e.published_at, e.id) {op} ({}, {})",
+                    params.bind(instant),
+                    params.bind(id)
+                );
+            }
+        }
         Ok(sql)
     }
 }

@@ -1,4 +1,4 @@
-import { and, between, eq, inArray, lt, or } from "drizzle-orm"
+import { and, between, eq, gt, inArray, lt, or, sql } from "drizzle-orm"
 
 import { db } from "../db"
 import { entriesTable } from "../schemas"
@@ -9,6 +9,8 @@ import { conflictUpdateAllExcept } from "./internal/utils"
 interface PublishAtTimeRangeFilter {
   startTime: number
   endTime: number
+  startId?: string
+  endId?: string
 }
 
 interface InsertedBeforeTimeRangeFilter {
@@ -67,6 +69,18 @@ class EntryServiceStatic implements Resetable {
           or(inArray(entriesTable.id, entryIds ?? []), inArray(entriesTable.feedId, feedIds ?? [])),
           time && "startTime" in time
             ? between(entriesTable.publishedAt, new Date(time.startTime), new Date(time.endTime))
+            : undefined,
+          time && "startId" in time && time.startId
+            ? or(
+                gt(entriesTable.publishedAt, new Date(time.startTime)),
+                sql`CAST(${entriesTable.id} AS INTEGER) > CAST(${time.startId} AS INTEGER)`,
+              )
+            : undefined,
+          time && "endId" in time && time.endId
+            ? or(
+                lt(entriesTable.publishedAt, new Date(time.endTime)),
+                sql`CAST(${entriesTable.id} AS INTEGER) < CAST(${time.endId} AS INTEGER)`,
+              )
             : undefined,
           time && "insertedBefore" in time
             ? lt(entriesTable.insertedAt, new Date(time.insertedBefore))

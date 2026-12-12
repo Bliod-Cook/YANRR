@@ -296,11 +296,12 @@ export const useRegisterEntryCommands = () => {
         id: COMMAND_ID.entry.readAbove,
         label: t("entry_actions.mark_above_as_read"),
         category,
-        run: ({ publishedAt }: { publishedAt: string }) => {
+        run: ({ publishedAt, entryId }: { publishedAt: string; entryId: string }) => {
           const { routeParams, sortOrder } = getCurrentEntrySortOrder()
           return markAllByRoute(
             routeParams,
             getMarkReadTimeRange({
+              entryId,
               publishedAt,
               position: "above",
               sortOrder,
@@ -332,11 +333,12 @@ export const useRegisterEntryCommands = () => {
         id: COMMAND_ID.entry.readBelow,
         label: t("entry_actions.mark_below_as_read"),
         category,
-        run: ({ publishedAt }: { publishedAt: string }) => {
+        run: ({ publishedAt, entryId }: { publishedAt: string; entryId: string }) => {
           const { routeParams, sortOrder } = getCurrentEntrySortOrder()
           return markAllByRoute(
             routeParams,
             getMarkReadTimeRange({
+              entryId,
               publishedAt,
               position: "below",
               sortOrder,
@@ -448,12 +450,12 @@ export type ReadCommand = Command<{
 
 export type ReadAboveCommand = Command<{
   id: typeof COMMAND_ID.entry.readAbove
-  fn: (data: { publishedAt: string }) => void
+  fn: (data: { publishedAt: string; entryId: string }) => void
 }>
 
 export type ReadBelowCommand = Command<{
   id: typeof COMMAND_ID.entry.readBelow
-  fn: (data: { publishedAt: string }) => void
+  fn: (data: { publishedAt: string; entryId: string }) => void
 }>
 
 export type ToggleAISummaryCommand = Command<{

@@ -28,10 +28,12 @@ export function getEffectiveEntrySortOrder({
 }
 
 export function getMarkReadTimeRange({
+  entryId,
   publishedAt,
   position,
   sortOrder,
 }: {
+  entryId: string
   publishedAt: Date | string
   position: "above" | "below"
   sortOrder: EntrySortOrder
@@ -43,10 +45,12 @@ export function getMarkReadTimeRange({
   return targetsOlderEntries
     ? {
         startTime: 1,
-        endTime: publishedAtTime - 1,
+        endTime: publishedAtTime,
+        endId: entryId,
       }
     : {
-        startTime: publishedAtTime + 1,
+        startTime: publishedAtTime,
+        startId: entryId,
         endTime: Date.now(),
       }
 }

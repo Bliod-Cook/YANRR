@@ -151,6 +151,16 @@ describe("unreadSyncService", () => {
     }
   })
 
+  it("compares numeric entry ids at a publication boundary in memory and on disk", async () => {
+    const time = Date.parse("2026-01-01T00:00:00Z")
+    await seedEntries(...["9", "10", "11"].map((id) => createEntry(id, "feed1")))
+    markAllAsReadMock.mockResolvedValue({ code: 0, data: { read: { feed1: 1 } } })
+    await unreadSyncService.markFeedAsRead("feed1", { startTime: 1, endTime: time, endId: "10" })
+    await flushQueue()
+    expect(useEntryStore.getState().data["9"]?.read).toBe(true)
+    expect(await storedRead()).toEqual({ "9": true, "10": false, "11": false })
+  })
+
   it("marks multiple feed entries as read with one request and one local patch", async () => {
     await seedEntries(createEntry("entry1", "feed1"), createEntry("entry2", "feed1"))
     await seedUnread({ feed1: 2 })

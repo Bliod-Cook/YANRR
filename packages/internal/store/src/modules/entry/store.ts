@@ -260,6 +260,14 @@ class EntryActions implements Hydratable {
       if (time && "startTime" in time) {
         const publishedAt = +new Date(entry.publishedAt)
         if (publishedAt < time.startTime || publishedAt > time.endTime) return false
+        if (
+          publishedAt === time.startTime &&
+          time.startId &&
+          BigInt(entry.id) <= BigInt(time.startId)
+        )
+          return false
+        if (publishedAt === time.endTime && time.endId && BigInt(entry.id) >= BigInt(time.endId))
+          return false
       }
       if (time && "insertedBefore" in time && +new Date(entry.insertedAt) >= time.insertedBefore) {
         return false

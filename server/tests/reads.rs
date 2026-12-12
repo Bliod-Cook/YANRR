@@ -284,3 +284,19 @@ async fn blocked_entries_cannot_acquire_unread_counts() {
     app.delete("/api/reads", json!({"entryId":id})).await;
     assert_eq!(unread(&app, "").await["data"], json!({}));
 }
+
+#[tokio::test]
+async fn bulk_read_uses_the_id_to_order_equal_dates() {
+    let (app, f) = (TestApp::spawn().await, Fixtures::spawn().await);
+    app.sign_up("alice@example.com").await;
+    let feed = subscribe(&app, &f.url("/rss"), json!({})).await;
+    app.state
+        .db
+        .execute_unprepared("UPDATE entries SET published_at = '2026-01-01T00:00:00Z'")
+        .await
+        .unwrap();
+    let ids = entry_ids(&app, &feed).await;
+    let mark = json!({"feedId":feed,"endTime":1767225600000_i64,"endId":ids[0]});
+    assert!(app.post("/api/reads/all", mark).await.status().is_success());
+    assert_eq!(unread(&app, "").await["data"][&feed], 1);
+}

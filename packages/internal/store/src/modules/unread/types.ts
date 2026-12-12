@@ -3,6 +3,8 @@ import type { FeedViewType } from "@follow/constants"
 export interface PublishAtTimeRangeFilter {
   startTime: number
   endTime: number
+  startId?: string
+  endId?: string
 }
 
 export interface InsertedBeforeTimeRangeFilter {
