@@ -89,6 +89,7 @@ interface PullSummary {
   refreshCollections: boolean
   refreshUnread: boolean
   /** Views whose timelines changed structurally: a subscription moved. */
+  visibilityChanged: boolean
   invalidateViews: Set<FeedViewType>
   /** Views that received new entries; only the head of their lists needs fetching. */
   newEntryViews: Set<FeedViewType>
@@ -99,6 +100,7 @@ interface PullSummary {
 const createPullSummary = (): PullSummary => ({
   refreshCollections: false,
   refreshUnread: false,
+  visibilityChanged: false,
   invalidateViews: new Set(),
   newEntryViews: new Set(),
   newestEntryAt: 0,
@@ -508,11 +510,14 @@ class SyncEngine {
       await this.calibrateSubscriptions()
     }
 
-    // Lists whose subscriptions changed fetch their first page when they are entered next;
-    // fetching every loaded page now would also jump them to the top.
+    // Explicit visibility changes should also take effect in the list currently on screen.
+    // Other membership changes can wait until the next visit without resetting scroll.
     if (summary.refreshCollections) void invalidateEntriesQuery({ collection: true })
     if (summary.invalidateViews.size > 0) {
-      void invalidateEntriesQuery({ views: Array.from(summary.invalidateViews), refetch: false })
+      void invalidateEntriesQuery({
+        views: Array.from(summary.invalidateViews),
+        refetch: summary.visibilityChanged,
+      })
     }
 
     // New entries never rearrange what is already loaded, so only the edge of the lists on
@@ -747,6 +752,7 @@ class SyncEngine {
       if (!isRecord(action.data)) return
       const patch = action.data as Partial<SubscriptionModel>
       const previousView = current.view
+      const wasHidden = current.hideFromTimeline
       subscriptionActions.patchInSession(getSubscriptionStoreId(current), patch)
       const next = getSubscriptionById(action.modelId)
       if (next) {
@@ -754,7 +760,9 @@ class SyncEngine {
           id: getSubscriptionDBId(next),
           ...Object.fromEntries(Object.entries(patch).filter(([, value]) => value !== undefined)),
         })
-        if (next.view !== previousView) {
+        const visibilityChanged = !!next.hideFromTimeline !== !!wasHidden
+        if (visibilityChanged) summary.visibilityChanged = true
+        if (next.view !== previousView || visibilityChanged) {
           addView(summary.invalidateViews, previousView)
           addView(summary.invalidateViews, next.view)
         }

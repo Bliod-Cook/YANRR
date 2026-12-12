@@ -351,6 +351,30 @@ describe("syncEngine", () => {
     )
   })
 
+  it("hiding a feed on another client invalidates timeline membership", async () => {
+    await seedCursor(310)
+    await follow(feedSubscription("feed-1"))
+    deltaMock.mockResolvedValueOnce(
+      deltaResponse([
+        createAction({
+          id: 311,
+          model: "subscription",
+          action: "U",
+          modelId: "feed-1",
+          data: { hideFromTimeline: true },
+        }),
+      ]),
+    )
+    await syncEngine.pull("interval")
+
+    expect(invalidateEntriesQueryMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        refetch: true,
+        views: expect.arrayContaining([FeedViewType.Articles]),
+      }),
+    )
+  })
+
   it("bootstraps on the first pull and stores the server's sync id", async () => {
     stateMock.mockResolvedValue({ code: 0, data: { lastSyncId: 42 } })
     readsGetMock.mockResolvedValue({ code: 0, data: { "feed-1": 3 }, lastSyncId: 42 })
