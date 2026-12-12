@@ -48,7 +48,7 @@ export default {
         const packageVersionMap = new Map()
 
         packageJsonFilePaths.forEach((filePath) => {
-          if (filePath === path.relative(cwd, context.filename)) return
+          if (filePath === currentFilePath) return
 
           const packageJson = JSON.parse(fs.readFileSync(filePath, "utf-8"))
 
@@ -82,16 +82,21 @@ export default {
             const packageVersion = node.value.value
             if (isIgnoredEnsureVersionDependency(currentFilePath, packageName)) return
 
-            const versions = packageVersionMap.get(packageName)
-            if (!versions || versions.find((v) => v.version === packageVersion)) return
+            const versions = packageVersionMap
+              .get(packageName)
+              ?.filter((v) => v.version !== packageVersion)
+            if (!versions?.length) return
 
             context.report({
               node,
               message: `Inconsistent versions of ${packageName}: ${Array.from(new Set(versions.map((v) => v.version))).join(", ")}`,
-              suggest: versions.map((version) => ({
-                desc: `Follow the version ${version.version} in ${version.filePath}`,
-                fix: (fixer) => fixer.replaceText(node.value, `"${version.version}"`),
-              })),
+              suggest: Array.from(
+                new Map(versions.map((v) => [v.version, v])).values(),
+                (version) => ({
+                  desc: `Follow the version ${version.version} in ${version.filePath}`,
+                  fix: (fixer) => fixer.replaceText(node.value, `"${version.version}"`),
+                }),
+              ),
             })
           },
         }
