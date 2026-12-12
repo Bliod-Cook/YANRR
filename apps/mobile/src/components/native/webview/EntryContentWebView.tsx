@@ -1,18 +1,14 @@
-import { getEntry } from "@follow/store/entry/getter"
-import { getFeedById } from "@follow/store/feed/getter"
 import { EventBus } from "@follow/utils/event-bus"
 import { Portal } from "@gorhom/portal"
-import TrackPlayer from "@rntp/player"
 import * as React from "react"
-import { useCallback, useEffect, useState } from "react"
+import { useEffect, useState } from "react"
 import { useTranslation } from "react-i18next"
 import { Dimensions, Pressable, StyleSheet, View } from "react-native"
 import { runOnJS, runOnUI } from "react-native-reanimated"
 
 import { openLink } from "@/src/lib/native"
-import { player } from "@/src/lib/player"
 import { useEntryExternalUrl } from "@/src/modules/entry-content/external-url"
-import { getEntryArtwork } from "@/src/modules/player/artwork"
+import { seekEntry } from "@/src/modules/player/seek-entry"
 
 import { useLightboxControls } from "../../ui/lightbox/lightboxState"
 import { PlatformActivityIndicator } from "../../ui/loading/PlatformActivityIndicator"
@@ -38,7 +34,6 @@ type EntryContentWebViewProps = {
 }
 
 export function EntryContentWebView(props: EntryContentWebViewProps) {
-  const { t } = useTranslation()
   // Only the page reports the height, once it rendered the content
   const [contentHeight, setContentHeight] = useState(() => Dimensions.get("window").height)
   const { openLightbox } = useLightboxControls()
@@ -52,39 +47,12 @@ export function EntryContentWebView(props: EntryContentWebViewProps) {
   const externalUrl = useEntryExternalUrl(props.entryId)
 
   const { entryId } = props
-  const handleSeekAudio = useCallback(
-    async (e: AudioSeekEvent) => {
-      const entry = getEntry(entryId)
-      const activeTrack = TrackPlayer.getActiveMediaItem()
-      const entryAudio = entry?.attachments?.find((attachment) =>
-        attachment.mime_type?.startsWith("audio/"),
-      )
-      if (!entryAudio) {
-        console.warn("Failed to seek audio! No audio attachment found")
-        return
-      }
-      if (activeTrack?.mediaId !== entryAudio.url) {
-        await player.play({
-          url: entryAudio.url || "",
-          title: entry?.title || t("player.unknown_title"),
-          artist: entry?.author || t("player.unknown_artist"),
-          artwork: getEntryArtwork(
-            entry?.media?.find((media) => media.type === "photo")?.url,
-            getFeedById(entry?.feedId),
-          ),
-        })
-      }
-      await player.seekTo(e.time)
-    },
-    [entryId, t],
+  const handleSeekAudio = React.useCallback(
+    (event: AudioSeekEvent) => seekEntry(entryId, event.time),
+    [entryId],
   )
 
-  // Handle audio seek events
-  useEffect(() => {
-    return EventBus.subscribe("SEEK_AUDIO", (event) => {
-      handleSeekAudio(event)
-    })
-  }, [handleSeekAudio])
+  useEffect(() => EventBus.subscribe("SEEK_AUDIO", handleSeekAudio), [handleSeekAudio])
 
   // Handle image preview events
   useEffect(() => {

@@ -13,6 +13,7 @@
   "actions.action_card.add": "添加",
   "actions.action_card.all": "全部",
   "actions.action_card.and": "并且",
+  "actions.action_card.auto_transcription": "自动转录新音频",
   "actions.action_card.block": "屏蔽",
   "actions.action_card.block_rules": "阻止规则",
   "actions.action_card.custom_filters": "指定条件",

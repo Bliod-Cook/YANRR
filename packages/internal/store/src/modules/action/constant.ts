@@ -1,12 +1,9 @@
-import type {
-  ActionFeedField,
-  ActionId,
-  ActionOperation,
-  SupportedLanguages,
-} from "@follow-app/client-sdk"
+import type { ActionFeedField, ActionOperation, SupportedLanguages } from "@follow-app/client-sdk"
 import type { ParseKeys } from "i18next"
 import type { SFSymbol } from "sf-symbols-typescript"
 
+import type { ServerConfigs } from "../../api-contract"
+import type { ActionId, ActionItem } from "./store"
 import { actionActions } from "./store"
 
 const filterFieldOptionsMap: {
@@ -130,12 +127,30 @@ export type ActionAction = {
   settingsPath?: string
 }
 
+export const isActionOffered = (
+  id: ActionId,
+  configs: ServerConfigs | null | undefined,
+  result: ActionItem["result"] | undefined,
+) => {
+  if (id === "summary" || id === "translation") return configs?.ai === true
+  // Keep an existing paid action removable even if the server has since disabled transcription.
+  if (id === "transcription")
+    return configs?.transcription === true || result?.transcription === true
+  return true
+}
+
 export const availableActionMap: Record<ActionId, ActionAction> = {
   summary: {
     value: "summary",
     label: "actions.action_card.generate_summary",
     icon: "sparkles",
     iconClassname: "i-mgc-ai-cute-re",
+  },
+  transcription: {
+    value: "transcription",
+    label: "actions.action_card.auto_transcription",
+    icon: "waveform",
+    iconClassname: "i-mgc-mic-cute-re",
   },
   translation: {
     value: "translation",

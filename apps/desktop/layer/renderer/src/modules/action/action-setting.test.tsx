@@ -1,3 +1,4 @@
+import { GlobalFocusableProvider } from "@follow/components/common/Focusable/GlobalFocusableProvider.js"
 import { useActionStore } from "@follow/store/action/store"
 import { apiContext } from "@follow/store/context"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
@@ -72,7 +73,9 @@ describe("ActionSetting", () => {
     await act(async () => {
       root!.render(
         <QueryClientProvider client={new QueryClient()}>
-          <RouterProvider router={router} />
+          <GlobalFocusableProvider>
+            <RouterProvider router={router} />
+          </GlobalFocusableProvider>
         </QueryClientProvider>,
       )
     })
@@ -135,6 +138,43 @@ describe("ActionSetting", () => {
 
     await rules(true)
     await vi.waitFor(() => expect(hasSummaryAction()).toBe(true))
+  })
+
+  test("offers automatic transcription independently of AI and saves the server action", async () => {
+    getRules.mockResolvedValue({
+      code: 0,
+      data: {
+        rules: [{ name: "Podcasts", condition: [], result: { star: true } }],
+        updatedAt: LOADED_AT,
+      },
+    })
+    putRules.mockResolvedValue({ code: 0, updatedAt: LOADED_AT })
+    setServerConfigs({ ai: true, push: false, registration: false })
+    await render()
+    await vi.waitFor(() => expect(button("actions.action_card.add")).toBeDefined())
+    await act(async () => {
+      button("actions.action_card.add")!.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
+      )
+    })
+    const item = () =>
+      [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
+        (el) => el.textContent?.trim() === "actions.action_card.auto_transcription",
+      )
+    expect(document.querySelector('[role="menuitem"]')).not.toBeNull()
+    expect(item()).toBeUndefined()
+    await act(async () => {
+      setServerConfigs({ ai: false, transcription: true, push: false, registration: false })
+    })
+    await vi.waitFor(() => expect(item()).toBeDefined())
+    await act(async () => item()!.click())
+    await act(async () => button("actions.save")!.click())
+    await vi.waitFor(() =>
+      expect(putRules).toHaveBeenCalledWith({
+        rules: [expect.objectContaining({ result: { star: true, transcription: true } })],
+        expectedUpdatedAt: LOADED_AT,
+      }),
+    )
   })
 
   test("leaves the language of a translation to the general settings", async () => {

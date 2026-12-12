@@ -41,6 +41,20 @@ services:
     ports:
       - "127.0.0.1:3001:3001"
 
+  # Optional private adapter. Only this service receives the provider keys.
+  transcription:
+    image: ghcr.io/bliod-cook/yanrr-transcription:latest
+    profiles: [transcription]
+    restart: unless-stopped
+    stop_grace_period: 61m
+    env_file:
+      - path: .env.transcription
+        required: false
+    environment:
+      YANRR_TRANSCRIPTION_GATEWAY__KEY: ${YANRR_TRANSCRIPTION__API_KEY:-}
+    volumes:
+      - transcription:/data
+
   caddy:
     image: caddy:2
     profiles: [caddy]
@@ -70,4 +84,5 @@ configs:
 volumes:
   postgres:
   data:
+  transcription:
   caddy:

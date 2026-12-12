@@ -2,7 +2,7 @@
 
 mod referer;
 pub mod size;
-mod target;
+pub(crate) mod target;
 
 use std::{sync::Arc, time::Duration};
 

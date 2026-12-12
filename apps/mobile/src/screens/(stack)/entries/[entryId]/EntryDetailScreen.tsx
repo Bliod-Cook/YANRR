@@ -33,6 +33,7 @@ import { isWebUrl } from "@/src/lib/web-url"
 import { EntryContentContext, useEntryContentContext } from "@/src/modules/entry-content/ctx"
 import { EntryAISummary } from "@/src/modules/entry-content/EntryAISummary"
 import { EntryNavigationHeader } from "@/src/modules/entry-content/EntryNavigationHeader"
+import { EntryTranscript } from "@/src/modules/entry-content/EntryTranscript"
 import { useEntryExternalUrl } from "@/src/modules/entry-content/external-url"
 import { usePullUpToNext } from "@/src/modules/entry-content/pull-up-navigation/use-pull-up-navigation"
 import { usePreferredFeedTitle } from "@/src/modules/feed/feed-title"
@@ -131,6 +132,7 @@ export const EntryDetailScreen: NavigationControllerView<{
                 )}
               </ItemPressable>
               <View className="px-5">
+                <EntryTranscript key={entryId} entryId={entryId} />
                 <EntryAISummary entryId={entryId} />
               </View>
               {entry && (

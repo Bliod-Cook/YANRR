@@ -1,65 +1,113 @@
 # An environment variable YANRR_<SECTION>__<KEY> (e.g. YANRR_AUTH__SECRET) overrides the key in this file.
 
 [server]
+# YANRR_SERVER__LISTEN
 listen = "0.0.0.0:3000"
 # The URL clients use; an https:// URL makes session cookies Secure.
+# YANRR_SERVER__PUBLIC_URL
 public_url = "http://localhost:3000"
 # Web client build served on every non-API path (optional).
+# YANRR_SERVER__WEB_DIR
 # web_dir = "web"
 
 [database]
+# YANRR_DATABASE__URL
 url = "postgres://yanrr:yanrr@localhost/yanrr"
 
 [auth]
 # At least 32 random characters; signs session cookies.
+# YANRR_AUTH__SECRET
 secret = ""
 # Turn off once your accounts exist.
+# YANRR_AUTH__REGISTRATION
 registration = true
 
 [rsshub]
+# YANRR_RSSHUB__URL
 url = "https://rsshub.app"
 
 [icons]
 # Where icons of sites whose feeds have none come from: "google" (Google's favicon service), "google-cn" (the same
 # service on Google's mainland China domain, for servers that cannot reach Google) or "direct" (the sites themselves).
+# YANRR_ICONS__PROVIDER
 provider = "google"
 
 [search]
 # Directory of the search index. It is built from the database when missing, so it needs no backup.
+# YANRR_SEARCH__DIR
 dir = "data/search"
 
 [inbox]
 # Bearer token your inbound mail service posts emails to /api/inboxes/email with (optional; emails are refused
 # without it). Mail to <handle>@<any domain> goes to the inbox with that handle.
+# YANRR_INBOX__EMAIL_SECRET
 # email_secret = ""
 
 [mcp]
 # Serves an MCP server at /api/mcp. Each user issues bearer tokens with chosen scopes under Settings → Integration.
+# YANRR_MCP__ENABLED
 enabled = false
 
 # Push notifications (optional), sent through Firebase Cloud Messaging.
 # [push]
 # Service account key of the Firebase project the clients are built with
 # (VITE_FIREBASE_CONFIG on desktop and web, GOOGLE_SERVICES_JSON / GOOGLE_SERVICE_INFO_PLIST on mobile).
+# YANRR_PUSH__FIREBASE_SERVICE_ACCOUNT
 # firebase_service_account = "firebase-service-account.json"
 
 # AI summaries and translations (optional), by a model behind an OpenAI-compatible Chat Completions API.
 # [ai]
+# YANRR_AI__BASE_URL
 # base_url = "https://api.openai.com/v1"
 # Leave out for servers that need none, such as Ollama at http://localhost:11434/v1.
+# YANRR_AI__API_KEY
 # api_key = ""
+# YANRR_AI__MODEL
 # model = "gpt-5-mini"
+
+# Optional transcription for audio subscriptions. Leave out this table to disable it.
+# [transcription]
+# Before /v2. Use http://127.0.0.1:3002 for the adapter below, or connect directly.
+# YANRR_TRANSCRIPTION__BASE_URL
+# base_url = "https://api.assemblyai.com"
+# Raw Authorization value. Omit for services that need none.
+# YANRR_TRANSCRIPTION__API_KEY
+# api_key = ""
+
+# Only yanrr-transcription reads this table. It can use its own config file.
+# [transcription_gateway]
+# YANRR_TRANSCRIPTION_GATEWAY__LISTEN
+# listen = "127.0.0.1:3002"
+# Dedicated persistent job directory, not shared by multiple processes.
+# YANRR_TRANSCRIPTION_GATEWAY__DIR
+# dir = "data/transcription"
+# At least 32 random characters. Use this as api_key above instead of a provider key.
+# YANRR_TRANSCRIPTION_GATEWAY__KEY
+# key = ""
+# YANRR_TRANSCRIPTION_GATEWAY__PROVIDER
+# provider = "assemblyai" # or "deepgram"
+# YANRR_TRANSCRIPTION_GATEWAY__ASSEMBLYAI_KEY
+# assemblyai_key = ""
+# YANRR_TRANSCRIPTION_GATEWAY__DEEPGRAM_KEY
+# deepgram_key = ""
+# Optional override for new jobs; omit for AssemblyAI defaults or Deepgram nova-3.
+# YANRR_TRANSCRIPTION_GATEWAY__MODEL
+# model = "nova-3"
 
 # The image proxy (optional) that apps may load images through, for hosts their network can't reach or that refuse
 # hotlinking. YANRR also measures through it the photos that feeds give no size for, and measures them itself
 # without one. It runs as yanrr-image-proxy, which reads this table too.
 # [image_proxy]
 # The proxy's address as the apps reach it; https:// for the web app.
+# YANRR_IMAGE_PROXY__URL
 # url = "https://img.example.com"
 # At least 32 random characters, the same for YANRR and the proxy.
+# YANRR_IMAGE_PROXY__KEY
 # key = ""
 # Where yanrr-image-proxy listens; YANRR ignores it.
+# YANRR_IMAGE_PROXY__LISTEN
 # listen = "127.0.0.1:3001"
 # Lets yanrr-image-proxy connect straight to private and local addresses too, e.g. for images on your own network;
 # image URLs in feeds can then reach that network. Requests through an HTTP proxy are that proxy's to allow anyway.
+# YANRR_IMAGE_PROXY__ALLOW_PRIVATE_ADDRESSES
 # allow_private_addresses = false

@@ -16,6 +16,7 @@ async fn main() -> Result<(), Box<dyn Error + Send + Sync>> {
     yanrr::fetch::scheduler::spawn(state.clone());
     yanrr::sync::spawn_cleaner(state.db.clone());
     yanrr::search::spawn_indexer(state.clone());
+    yanrr::transcription::spawn(state.clone());
     tracing::info!("listening on {}", listener.local_addr()?);
     axum::serve(listener, yanrr::router(state))
         .with_graceful_shutdown(yanrr::stopped())

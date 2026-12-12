@@ -1,16 +1,20 @@
 import { SegmentGroup, SegmentItem } from "@follow/components/ui/segment/index.js"
 import { useTranslation } from "react-i18next"
 
+export type TranscriptTab = "content" | "transcript" | "source"
+
 interface TranscriptToggleProps {
-  showTranscript: boolean
-  onToggle: (showTranscript: boolean) => void
+  value: TranscriptTab
+  onToggle: (value: TranscriptTab) => void
   hasTranscript: boolean
+  hasOriginal?: boolean
 }
 
 export const TranscriptToggle: React.FC<TranscriptToggleProps> = ({
-  showTranscript,
+  value,
   onToggle,
   hasTranscript,
+  hasOriginal,
 }) => {
   const { t } = useTranslation()
   if (!hasTranscript) return null
@@ -18,11 +22,16 @@ export const TranscriptToggle: React.FC<TranscriptToggleProps> = ({
   return (
     <div className="mt-4 mb-6 flex items-center gap-2">
       <SegmentGroup
-        value={showTranscript ? "transcript" : "content"}
-        onValueChanged={(value) => onToggle(value === "transcript")}
+        value={value}
+        onValueChanged={(tab) =>
+          onToggle(tab === "source" || tab === "transcript" ? tab : "content")
+        }
       >
         <SegmentItem value="content" label={t("entry_content.transcript.tab_content")} />
         <SegmentItem value="transcript" label={t("entry_content.transcript.tab_transcript")} />
+        {hasOriginal && (
+          <SegmentItem value="source" label={t("entry_content.transcript.tab_source")} />
+        )}
       </SegmentGroup>
     </div>
   )

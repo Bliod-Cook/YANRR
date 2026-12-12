@@ -38,6 +38,7 @@ use crate::{
     search, subscription as subscriptions,
     sync::{self, Action},
     time::iso,
+    transcription,
 };
 
 pub use self::http::client as http_client;
@@ -197,12 +198,7 @@ async fn insert(
     let txn = state.db.begin().await?;
     let feed = find_or_create(&txn, update.moved_to.as_deref().unwrap_or(url)).await?;
     let stored = store(&txn, feed.id, update, entries).await?;
-    sync::record(&txn, stored.actions).await?;
-    txn.commit().await?;
-    state.search.wake();
-    deliver::spawn(state, &stored.feed, stored.deliveries);
-    measure::spawn(state, &stored.entries);
-    Ok(stored.feed)
+    stored.commit(state, txn).await
 }
 
 /// Fetches a feed again, recording the error on failure.
@@ -297,11 +293,7 @@ async fn refresh(
         None => store(&txn, feed.id, update, entries).await?,
         Some(url) => moved(&txn, feed, url, update, entries).await?,
     };
-    sync::record(&txn, stored.actions).await?;
-    txn.commit().await?;
-    state.search.wake();
-    deliver::spawn(state, &stored.feed, stored.deliveries);
-    measure::spawn(state, &stored.entries);
+    stored.commit(state, txn).await?;
     Ok(())
 }
 
@@ -502,8 +494,38 @@ struct Stored {
     feed: feed::Model,
     actions: Vec<Action>,
     deliveries: Vec<Delivery>,
+    transcriptions: HashSet<i64>,
     /// The entries it added, whose photos are measured once they are committed.
     entries: Vec<entry::Model>,
+}
+
+impl Stored {
+    async fn commit(
+        self,
+        state: &AppState,
+        txn: DatabaseTransaction,
+    ) -> Result<feed::Model, FetchError> {
+        if let Some(config) = &state.config.transcription
+            && !self.transcriptions.is_empty()
+        {
+            // Subscribers share one job per episode. Persist it with the new entries, before notifying clients.
+            let jobs = self
+                .entries
+                .iter()
+                .filter(|entry| self.transcriptions.contains(&entry.id))
+                .filter_map(|entry| {
+                    transcription::source_hash(entry.attachments.as_ref())
+                        .map(|hash| (entry.id, hash))
+                });
+            transcription::enqueue(&txn, config, jobs, false).await?;
+        }
+        sync::record(&txn, self.actions).await?;
+        txn.commit().await?;
+        state.search.wake();
+        deliver::spawn(state, &self.feed, self.deliveries);
+        measure::spawn(state, &self.entries);
+        Ok(self.feed)
+    }
 }
 
 /// Writes the feed's metadata and those of `entries` it has not stored, and hands these to its subscribers; run it
@@ -553,13 +575,15 @@ async fn store(
         new.extend(inserted);
     }
     search::enqueue(db, &new.iter().map(|entry| entry.id).collect::<Vec<_>>()).await?;
-    let (actions, deliveries) = fan_out(db, &feed, &new).await?;
-    Ok(Stored {
+    let mut stored = Stored {
         feed,
-        actions,
-        deliveries,
+        actions: Vec::new(),
+        deliveries: Vec::new(),
+        transcriptions: HashSet::new(),
         entries: new,
-    })
+    };
+    fan_out(db, &mut stored).await?;
+    Ok(stored)
 }
 
 /// Users and entries of rows to insert, column by column.
@@ -577,14 +601,12 @@ impl Pairs {
 }
 
 /// Hands new entries to the feed's subscribers as their rules say: blocks them, or marks them unread unless
-/// silenced and stars or forwards them. Each subscriber hears of what arrived with one `timeline N`.
-async fn fan_out(
-    db: &impl ConnectionTrait,
-    feed: &feed::Model,
-    entries: &[entry::Model],
-) -> Result<(Vec<Action>, Vec<Delivery>), DbErr> {
+/// silenced and stars, forwards or queues them for transcription. Each subscriber hears of what arrived with one `timeline N`.
+async fn fan_out(db: &impl ConnectionTrait, stored: &mut Stored) -> Result<(), DbErr> {
+    let feed = &stored.feed;
+    let entries = &stored.entries;
     if entries.is_empty() {
-        return Ok(Default::default());
+        return Ok(());
     }
     let subscribers = subscription::Entity::find()
         .filter(subscription::Column::FeedId.eq(feed.id))
@@ -599,7 +621,6 @@ async fn fan_out(
     let (mut unread, mut blocked, mut collected) =
         (Pairs::default(), Pairs::default(), Pairs::default());
     let mut views = Vec::new();
-    let (mut actions, mut deliveries) = (Vec::new(), Vec::new());
     for subscription in &subscribers {
         let user_id = &subscription.user_id;
         let user_rules = rules.get(user_id);
@@ -613,6 +634,11 @@ async fn fan_out(
                 continue;
             }
             arrived.push(entry);
+            if subscription.view == transcription::AUDIO_VIEW
+                && settings.transcription == Some(true)
+            {
+                stored.transcriptions.insert(entry.id);
+            }
             if settings.silence == Some(true) {
                 silenced += 1;
             } else {
@@ -621,7 +647,7 @@ async fn fan_out(
             if settings.star == Some(true) {
                 collected.push(user_id, entry.id);
                 views.push(subscription.view);
-                actions.push(Action {
+                stored.actions.push(Action {
                     user_id: user_id.clone(),
                     model: "collection",
                     model_id: Some(entry.id.to_string()),
@@ -634,12 +660,14 @@ async fn fan_out(
                     }),
                 });
             }
-            deliveries.extend(Delivery::of(user_id, &subject, &settings, &settings));
+            stored
+                .deliveries
+                .extend(Delivery::of(user_id, &subject, &settings, &settings));
         }
         let Some(latest) = arrived.iter().map(|entry| entry.published_at).max() else {
             continue;
         };
-        actions.push(Action {
+        stored.actions.push(Action {
             user_id: user_id.clone(),
             model: "timeline",
             model_id: Some(feed.id.to_string()),
@@ -682,7 +710,7 @@ async fn fan_out(
         let statement = Statement::from_sql_and_values(DbBackend::Postgres, sql, values);
         db.execute_raw(statement).await?;
     }
-    Ok((actions, deliveries))
+    Ok(())
 }
 
 fn entry_model(feed_id: i64, entry: ParsedEntry, now: DateTime<Utc>) -> entry::ActiveModel {

@@ -67,6 +67,7 @@ impl MigratorTrait for Migrator {
                 "m20261201_000001_mcp_token_inboxes",
                 "mcp_token_inboxes.sql"
             ),
+            sql!("m20261212_000001_transcriptions", "transcriptions.sql"),
         ]
     }
 }

@@ -1,16 +1,16 @@
 import { Button } from "@follow/components/ui/button/index.js"
 import { Input } from "@follow/components/ui/input/index.js"
 import type { ActionAction } from "@follow/store/action/constant"
-import { availableActionMap } from "@follow/store/action/constant"
+import { availableActionMap, isActionOffered } from "@follow/store/action/constant"
 import { useActionRule } from "@follow/store/action/hooks"
+import type { ActionId } from "@follow/store/action/store"
 import { actionActions } from "@follow/store/action/store"
 import { cn } from "@follow/utils/utils"
-import type { ActionId } from "@follow-app/client-sdk"
 import type { FC } from "react"
 import { Fragment, useMemo } from "react"
 import { useTranslation } from "react-i18next"
 
-import { useServerCapability } from "~/atoms/server-configs"
+import { useServerConfigs } from "~/atoms/server-configs"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -26,10 +26,6 @@ type ActionConfigProps = {
 }
 
 const availableActions = Object.values(availableActionMap)
-const AI_ACTIONS = new Set<ActionId>(["summary", "translation"])
-// A server without AI cannot run the summary and translation actions
-const isOffered = (action: ActionAction, aiEnabled: boolean) =>
-  aiEnabled || !AI_ACTIONS.has(action.value)
 
 export const ThenSection = ({ index }: { index: number }) => {
   const { t } = useTranslation("settings")
@@ -37,7 +33,7 @@ export const ThenSection = ({ index }: { index: number }) => {
   const settingModalPresent = useSettingModal()
 
   const disabled = useActionRule(index, (a) => a.result.disabled)
-  const aiEnabled = useServerCapability("ai")
+  const configs = useServerConfigs()
 
   const enabledActions = useMemo(() => {
     if (!result) return []
@@ -49,13 +45,16 @@ export const ThenSection = ({ index }: { index: number }) => {
     return resultKeys
       .map((key) => availableActionMap[key as ActionId])
       .filter(
-        (action): action is NonNullable<typeof action> => !!action && isOffered(action, aiEnabled),
+        (action): action is NonNullable<typeof action> =>
+          !!action && isActionOffered(action.value, configs, result),
       )
-  }, [result, aiEnabled])
+  }, [result, configs])
   const notEnabledActions = useMemo(
     () =>
-      availableActions.filter((action) => !result?.[action.value] && isOffered(action, aiEnabled)),
-    [result, aiEnabled],
+      availableActions.filter(
+        (action) => !result?.[action.value] && isActionOffered(action.value, configs, result),
+      ),
+    [result, configs],
   )
 
   return (
@@ -106,7 +105,7 @@ export const ThenSection = ({ index }: { index: number }) => {
                     <div className="flex min-w-0 flex-1 flex-col gap-3 pt-0.5 pb-6">
                       <div className="flex items-center gap-4">
                         {/* Label */}
-                        <span className="flex h-9 items-center text-sm font-medium text-text">
+                        <span className="flex min-h-9 items-center text-sm font-medium text-text">
                           {t(action.label)}
                         </span>
 
@@ -185,6 +184,7 @@ const AddActionMenu = ({
         {actions.map((action) => (
           <DropdownMenuItem
             key={action.label}
+            className="h-auto min-h-7"
             onClick={() => {
               if (action.onEnable) {
                 action.onEnable(index)
@@ -194,7 +194,7 @@ const AddActionMenu = ({
             }}
           >
             <div className="flex items-center gap-2">
-              <i className={action.iconClassname} />
+              <i className={cn(action.iconClassname, "shrink-0")} />
               {t(action.label)}
             </div>
           </DropdownMenuItem>

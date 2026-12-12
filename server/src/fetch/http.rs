@@ -214,7 +214,7 @@ async fn start_of(mut response: Response) -> Vec<u8> {
 }
 
 /// A `Retry-After` value, in seconds or an HTTP date.
-fn retry_after(value: &str) -> Option<Duration> {
+pub(crate) fn retry_after(value: &str) -> Option<Duration> {
     let value = value.trim();
     if let Ok(seconds) = value.parse() {
         return Some(Duration::from_secs(seconds));

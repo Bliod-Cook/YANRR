@@ -27,6 +27,7 @@ pub struct Config {
     pub push: Option<PushConfig>,
     /// AI summaries and translations are offered only when configured.
     pub ai: Option<AiConfig>,
+    pub transcription: Option<TranscriptionConfig>,
     #[serde(default)]
     pub mcp: McpConfig,
     /// Clients may load images through `yanrr-image-proxy` only when configured.
@@ -125,6 +126,13 @@ pub struct AiConfig {
     /// Sent as a bearer token; servers such as Ollama need none.
     pub api_key: Option<String>,
     pub model: String,
+}
+
+/// The service implementing the two routes in docs/transcription.openapi.yaml.
+#[derive(Debug, Clone, Deserialize)]
+pub struct TranscriptionConfig {
+    pub base_url: String,
+    pub api_key: Option<String>,
 }
 
 /// The MCP server at `/api/mcp`, which agents reach with tokens their users issue.

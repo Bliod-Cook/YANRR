@@ -63,7 +63,24 @@ export interface ServerConfigs {
   push: boolean
   /** The MCP server at `/api/mcp` is enabled; servers before it leave this out */
   mcp?: boolean
+  transcription?: boolean
 }
+
+export interface TranscriptSegment {
+  speaker: string
+  startMs: number
+  endMs: number
+  text: string
+}
+
+export type Transcription =
+  | { status: "processing" | "failed" | "uncertain" | "unsupported" }
+  | {
+      status: "completed"
+      durationMs: number
+      language: string | null
+      segments: TranscriptSegment[]
+    }
 
 /** What an MCP token lets an agent read */
 export type McpScope = "feeds:read" | "entries:read" | "inboxes:read" | "history:read"
@@ -115,6 +132,17 @@ const ownRoutesOf = (client: FollowClient) => ({
       client.request<Done>("/mcp/tokens", { method: "PUT", body }),
     delete: (body: { id: string }) =>
       client.request<Done>("/mcp/tokens", { method: "DELETE", body }),
+  },
+  transcription: {
+    get: (entryId: string) =>
+      client.request<StructuredSuccessResponse<Transcription | null>>("/entries/transcription", {
+        query: { entryId },
+      }),
+    create: (body: { entryId: string; retry: boolean }) =>
+      client.request<StructuredSuccessResponse<Transcription>>("/entries/transcription", {
+        method: "POST",
+        body,
+      }),
   },
   imageProxy: {
     /** The image proxy signed-in apps may load images through; `null` without one */

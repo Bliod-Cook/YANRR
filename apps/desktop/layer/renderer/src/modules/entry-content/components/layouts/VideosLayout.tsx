@@ -3,13 +3,14 @@ import { useState } from "react"
 
 import { EntryTitle } from "../EntryTitle"
 import { ContentBody, MediaTranscript, TranscriptToggle, useSubtitles } from "./shared"
+import type { TranscriptTab } from "./shared/TranscriptToggle"
 import { VideoPlayer } from "./shared/VideoPlayer"
 import type { EntryLayoutProps } from "./types"
 
 export const VideosLayout: React.FC<EntryLayoutProps> = ({ entryId, compact = false }) => {
   const entry = useEntry(entryId, (state) => state)
   const { data: subtitles } = useSubtitles(entryId)
-  const [showTranscript, setShowTranscript] = useState(false)
+  const [tab, setTab] = useState<TranscriptTab>("content")
 
   if (!entry) return null
 
@@ -24,14 +25,10 @@ export const VideosLayout: React.FC<EntryLayoutProps> = ({ entryId, compact = fa
         <EntryTitle entryId={entryId} compact={compact} />
 
         {/* Content Type Toggle */}
-        <TranscriptToggle
-          showTranscript={showTranscript}
-          onToggle={setShowTranscript}
-          hasTranscript={!!subtitles}
-        />
+        <TranscriptToggle value={tab} onToggle={setTab} hasTranscript={!!subtitles} />
 
         {/* Description/Content or Transcript */}
-        {showTranscript ? (
+        {tab === "transcript" ? (
           <MediaTranscript
             className="prose !max-w-full dark:prose-invert"
             srt={subtitles}

@@ -19,6 +19,7 @@ mod settings;
 mod status;
 mod subscriptions;
 mod sync;
+mod transcription;
 
 use std::sync::Arc;
 
@@ -63,6 +64,10 @@ pub fn router(auth: Arc<Auth>) -> Router<AppState> {
                 .delete(entries::delete_inbox_entry),
         )
         .route("/entries/stream", post(entries::stream))
+        .route(
+            "/entries/transcription",
+            get(transcription::get).post(transcription::create),
+        )
         .route("/entries/readability", get(entries::readability))
         .route("/feeds", get(feeds::get))
         .route("/feeds/refresh", get(feeds::refresh))

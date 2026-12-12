@@ -25,13 +25,13 @@ async fn status_configs_tells_signed_out_clients_what_is_offered() {
     let res = plain.get("/api/status/configs").await;
 
     assert_eq!(res.status(), 200);
-    let offered = json!({ "ai": false, "registration": true, "push": false, "mcp": false });
+    let offered = json!({ "ai": false, "transcription": false, "registration": true, "push": false, "mcp": false });
     assert_eq!(
         res.json::<Value>().await.unwrap(),
         json!({ "code": 0, "data": offered })
     );
     let res = configured.get("/api/status/configs").await;
-    let offered = json!({ "ai": true, "registration": false, "push": true, "mcp": true });
+    let offered = json!({ "ai": true, "transcription": false, "registration": false, "push": true, "mcp": true });
     assert_eq!(res.json::<Value>().await.unwrap()["data"], offered);
 }
 

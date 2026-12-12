@@ -3,7 +3,7 @@ import type {
   ActionConditionIndex,
   ActionFeedField,
   ActionFilterItem,
-  ActionId,
+  ActionId as SdkActionId,
   ActionItem as ActionItemRes,
 } from "@follow-app/client-sdk"
 import { ExceptionCodeMap, FollowAPIError } from "@follow-app/client-sdk"
@@ -16,7 +16,10 @@ import { registerSyncModel } from "../../sync/model-registry"
 import { ensureSyncedThroughEngine } from "../../sync/sync-status"
 import { filterOperatorOptions, getFilterFieldType } from "./constant"
 
+export type ActionId = SdkActionId | "transcription"
+
 export type ActionItem = Omit<ActionItemRes, "condition"> & {
+  result: ActionItemRes["result"] & { transcription?: boolean }
   condition: ActionFilterItem[][]
   index: number
 }

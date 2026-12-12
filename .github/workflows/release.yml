@@ -100,6 +100,7 @@ jobs:
           path: |
             server/target/release/yanrr
             server/target/release/yanrr-image-proxy
+            server/target/release/yanrr-transcription
           if-no-files-found: error
 
   docker:
@@ -127,7 +128,7 @@ jobs:
         env:
           VERSION: ${{ needs.version.outputs.version }}
         run: |
-          for name in yanrr yanrr-image-proxy; do
+          for name in yanrr yanrr-image-proxy yanrr-transcription; do
             image=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/$name
             echo "$name=$image:$VERSION,$image:${VERSION%.*},$image:latest" >> "$GITHUB_OUTPUT"
           done
@@ -158,6 +159,16 @@ jobs:
           platforms: linux/amd64,linux/arm64
           push: ${{ github.ref_type == 'tag' }}
           tags: ${{ steps.tags.outputs.yanrr-image-proxy }}
+          labels: org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+      - uses: docker/build-push-action@v6
+        env:
+          DOCKER_BUILD_RECORD_UPLOAD: false
+        with:
+          context: context
+          file: server/transcription.Dockerfile
+          platforms: linux/amd64,linux/arm64
+          push: ${{ github.ref_type == 'tag' }}
+          tags: ${{ steps.tags.outputs.yanrr-transcription }}
           labels: org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
 
   desktop:
@@ -289,9 +300,10 @@ jobs:
           for arch in amd64 arm64; do
             dir=yanrr-server-$VERSION-linux-$arch
             mkdir "$dir"
-            install -m 755 "artifacts/server-$arch/yanrr" "artifacts/server-$arch/yanrr-image-proxy" "$dir/"
+            install -m 755 "artifacts/server-$arch/yanrr" "artifacts/server-$arch/yanrr-image-proxy" \
+              "artifacts/server-$arch/yanrr-transcription" "$dir/"
             cp -r artifacts/web "$dir/web"
-            cp server/config.example.toml "$dir/"
+            cp server/config.example.toml docs/transcription.openapi.yaml "$dir/"
             tar -czf "$dir.tar.gz" "$dir"
           done
       - uses: softprops/action-gh-release@v3
@@ -303,5 +315,6 @@ jobs:
             artifacts/android/Yanrr-*.apk
             server/compose.yaml
             server/compose.image-proxy.yaml
+            docs/transcription.openapi.yaml
             server/example.env
             server/config.example.toml

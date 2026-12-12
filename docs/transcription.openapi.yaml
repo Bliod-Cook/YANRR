@@ -1,0 +1,180 @@
+openapi: 3.0.3
+info:
+  title: YANRR transcription adapter
+  version: 1.0.0
+  description: |
+    Implement these two AssemblyAI-compatible operations to serve YANRR. Configure the
+    server with the URL before /v2. This is not the API used by reader apps.
+    Respond within 30 seconds; queue long work. Keep jobs readable for at least 24 hours
+    and route existing IDs to their original provider, even across restarts. YANRR ignores
+    extra response fields. YANRR only retries a POST automatically if it could not
+    connect or received 429. Never return 429 for work that may have been accepted.
+    The URL comes from an untrusted feed and may contain private tokens. Do not log it.
+    If fetching audio yourself, restrict DNS results, connections and redirects to public
+    addresses and bound downloads. Do not forward the adapter credential to the audio host.
+security:
+  - ApiKey: []
+  - {}
+paths:
+  /v2/transcript:
+    post:
+      operationId: submitTranscript
+      summary: Submit one remote audio file for speaker-labelled transcription
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Submission"
+            example:
+              audio_url: https://example.org/episode.mp3
+              speaker_labels: true
+              language_detection: true
+      responses:
+        "200":
+          description: Accepted. A terminal result may also be returned immediately.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Job"
+              example: { id: job-1, status: queued }
+        "429":
+          description: No work was accepted or billed. YANRR may submit this request again.
+          headers:
+            Retry-After:
+              $ref: "#/components/headers/RetryAfter"
+        "4XX":
+          description: Rejected before acceptance. A timeout (408) is treated as indeterminate.
+        "5XX":
+          description: Acceptance unknown. Retrying may incur another charge.
+  /v2/transcript/{id}:
+    get:
+      operationId: getTranscript
+      summary: Read a job without starting or billing new work
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            $ref: "#/components/schemas/JobId"
+      responses:
+        "200":
+          description: The job with the requested ID. Repeated reads of a terminal result must agree.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Job"
+              examples:
+                pending:
+                  value: { id: job-1, status: processing }
+                complete:
+                  value:
+                    id: job-1
+                    status: completed
+                    language_code: en
+                    audio_duration: 3.25
+                    utterances:
+                      - { speaker: A, start: 100, end: 900, text: "Hello." }
+                      - { speaker: B, start: 910, end: 3020, text: "Hi!" }
+                failed:
+                  value: { id: job-1, status: error }
+                interrupted:
+                  value: { id: job-1, status: error, uncertain: true }
+        "404":
+          description: Unknown job. YANRR stops polling and warns about possible charges.
+        "410":
+          description: Expired job. Handled like 404.
+        "429":
+          description: Read rate limited. YANRR retries GET with the same job ID.
+          headers:
+            Retry-After:
+              $ref: "#/components/headers/RetryAfter"
+        default:
+          description: Read failed. YANRR retries reads for up to 24 hours from submission.
+components:
+  headers:
+    RetryAfter:
+      description: Delay in seconds or an HTTP date. YANRR waits 30 seconds if omitted or invalid.
+      schema:
+        type: string
+      example: "120"
+  securitySchemes:
+    ApiKey:
+      type: apiKey
+      in: header
+      name: Authorization
+      description: Raw API key, without Bearer. Omitted if unset. Required by yanrr-transcription.
+  schemas:
+    Submission:
+      type: object
+      required: [audio_url, speaker_labels, language_detection]
+      properties:
+        audio_url:
+          type: string
+          format: uri
+          pattern: "^https?://"
+          description: Public HTTP(S) audio enclosure, without embedded credentials.
+        speaker_labels:
+          type: boolean
+          enum: [true]
+        language_detection:
+          type: boolean
+          enum: [true]
+    JobId:
+      type: string
+      pattern: "^[A-Za-z0-9_-]{1,256}$"
+    Job:
+      type: object
+      required: [id, status]
+      properties:
+        id:
+          $ref: "#/components/schemas/JobId"
+        status:
+          type: string
+          enum: [queued, processing, completed, error]
+      oneOf:
+        - type: object
+          properties:
+            status: { type: string, enum: [queued, processing] }
+        - type: object
+          required: [audio_duration, utterances]
+          properties:
+            status: { type: string, enum: [completed] }
+            audio_duration:
+              type: number
+              minimum: 0
+              description: Total duration in seconds, not milliseconds.
+            language_code:
+              type: string
+              nullable: true
+              description: Detected language, if known.
+            utterances:
+              type: array
+              description: Speaker turns in playback order. Use an empty array for silence.
+              items:
+                $ref: "#/components/schemas/Utterance"
+        - type: object
+          properties:
+            status: { type: string, enum: [error] }
+            uncertain:
+              type: boolean
+              default: false
+              description: Optional extension. True if the outcome was lost and retrying may charge twice.
+    Utterance:
+      type: object
+      required: [speaker, start, end, text]
+      properties:
+        speaker:
+          type: string
+          pattern: '\S'
+          description: Stable label within this recording, not a person's identity.
+        start:
+          type: integer
+          minimum: 0
+          description: Offset in milliseconds from the start of the audio.
+        end:
+          type: integer
+          minimum: 0
+          description: Offset in milliseconds, at or after start.
+        text:
+          type: string

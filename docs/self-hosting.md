@@ -97,6 +97,26 @@ The public `rsshub.app` is rate limited. To run your own, add this under `servic
 
 Then set `YANRR_RSSHUB__URL=http://rsshub:1200` in `.env` and run `docker compose up -d`. Existing `rsshub://` feeds move to the new instance automatically.
 
+## Audio transcription
+
+Off by default. When enabled, subscribers to an **Audio** feed can select **Generate transcript** for an episode with an audio attachment. The service receives the full audio URL, including any signed query string. Only enable this for trusted users: each new job may cost money. Close registration after creating accounts. YANRR shares the result with other audio subscribers to that episode and saves it in PostgreSQL by entry and exact audio URL, independent of the provider.
+
+The **Auto-transcribe new audio** action queues matching new episodes during server refresh, even when all clients are closed. It skips blocked entries and does not backfill existing episodes. Limit the rule to specific feeds to control costs.
+
+**Direct**: set `YANRR_TRANSCRIPTION__BASE_URL=https://api.assemblyai.com` and `YANRR_TRANSCRIPTION__API_KEY` in `.env`, then run `docker compose up -d`. Any service implementing the [two-operation OpenAPI contract](transcription.openapi.yaml) works. Use the base URL **before** `/v2`; the key is the raw `Authorization` header, optional for unauthenticated services.
+
+**Bundled adapter**: to switch providers without reconfiguring YANRR, add `transcription` to `COMPOSE_PROFILES` in `.env` and use `YANRR_TRANSCRIPTION__BASE_URL=http://transcription:3002`. Set `YANRR_TRANSCRIPTION__API_KEY` to a new shared secret (`openssl rand -hex 32`), **not** a provider key. Create `.env.transcription` beside `.env` with the provider credentials, for example:
+
+```dotenv
+YANRR_TRANSCRIPTION_GATEWAY__PROVIDER=assemblyai
+YANRR_TRANSCRIPTION_GATEWAY__ASSEMBLYAI_KEY=replace-me
+# YANRR_TRANSCRIPTION_GATEWAY__DEEPGRAM_KEY=replace-me
+```
+
+Run `docker compose up -d`. To switch, set the new provider's key, change `PROVIDER` to `deepgram` or `assemblyai` in `.env.transcription`, and run `docker compose up -d transcription`. Remove any provider-specific `YANRR_TRANSCRIPTION_GATEWAY__MODEL` override when switching. Keep the job volume and the old AssemblyAI key until its pending jobs finish. Run a single adapter per volume; it keeps temporary job mappings and results for 48 hours. Allow Deepgram requests to finish on shutdown. Without Docker, run `yanrr-transcription` with `[transcription_gateway]` from `config.example.toml` and point YANRR's `[transcription]` at it.
+
+YANRR retries connection failures and explicit rate limits (429) after `Retry-After` or 30 seconds. Only unaccepted jobs may move to a new endpoint. The queue stops after 24 hours. If a submission may have reached the service, its endpoint changes after acceptance or its job disappears, YANRR does not resubmit automatically. Check the original service before retrying an uncertain job; YANRR retains the last known job ID until you retry.
+
 ## Image proxy
 
 Some images may not load: the device's network can't reach their host, or the host refuses hotlinking, which the web app and the Android article view can't get around. The optional image proxy fetches them instead. Each device chooses under **Settings → General** whether to use it, for hotlink-protected hosts only or for all images. It serves only image URLs signed with its key, which YANRR gives to signed-in apps, and connects straight only to public addresses. YANRR also measures through it the photos that feeds give no size for, so that the apps can make room for them before they load; without the proxy, YANRR measures them itself.

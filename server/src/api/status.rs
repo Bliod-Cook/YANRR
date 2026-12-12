@@ -9,6 +9,7 @@ use crate::AppState;
 pub async fn configs(State(state): State<AppState>) -> Json<Value> {
     ok(json!({
         "ai": state.config.ai.is_some(),
+        "transcription": state.config.transcription.is_some(),
         "registration": state.config.auth.registration,
         "push": state.push.is_some(),
         "mcp": state.config.mcp.enabled,

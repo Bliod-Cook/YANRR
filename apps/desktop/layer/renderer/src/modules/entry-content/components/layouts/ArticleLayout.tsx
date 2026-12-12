@@ -1,10 +1,12 @@
 import type { FeedViewType } from "@follow/constants"
 import { useEntry } from "@follow/store/entry/hooks"
+import { useTranscription } from "@follow/store/entry/transcription"
 import { useFeedById } from "@follow/store/feed/hooks"
 import { useIsInbox } from "@follow/store/inbox/hooks"
 import { cn } from "@follow/utils"
 import { useAtomValue } from "jotai"
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react"
+import { useTranslation } from "react-i18next"
 
 import { useEntryIsInReadability } from "~/atoms/readability"
 import { useServerCapability } from "~/atoms/server-configs"
@@ -27,6 +29,7 @@ import { EntryAttachments } from "../EntryAttachments"
 import { EntryTitle } from "../EntryTitle"
 import { MediaTranscript, TranscriptToggle, useSubtitles } from "./shared"
 import { ArticleAudioPlayer } from "./shared/AudioPlayer"
+import type { TranscriptTab } from "./shared/TranscriptToggle"
 import type { EntryLayoutProps } from "./types"
 
 const ArticleAISummary = lazy(() =>
@@ -39,6 +42,7 @@ export const ArticleLayout: React.FC<EntryLayoutProps> = ({
   compact = false,
   noMedia = false,
 }) => {
+  const { t } = useTranslation()
   const entry = useEntry(entryId, (state) => ({
     feedId: state.feedId,
     inboxId: state.inboxHandle,
@@ -48,7 +52,12 @@ export const ArticleLayout: React.FC<EntryLayoutProps> = ({
 
   const feed = useFeedById(entry?.feedId)
   const isInbox = useIsInbox(entry?.inboxId)
-  const [showTranscript, setShowTranscript] = useState(false)
+  const transcription = useTranscription(entryId, useServerCapability("transcription"))
+  const [selection, setSelection] = useState<{ entryId: string; tab: TranscriptTab }>()
+  const hasTranscript = !!(subtitles || transcription.segments)
+  const hasOriginal = !!(subtitles && transcription.segments)
+  const tab = selection?.entryId === entryId && hasTranscript ? selection.tab : "content"
+  const selectTab = (tab: TranscriptTab) => setSelection({ entryId, tab })
 
   const { content } = useEntryContent(entryId)
   const isInReadability = useEntryIsInReadability(entryId)
@@ -67,10 +76,28 @@ export const ArticleLayout: React.FC<EntryLayoutProps> = ({
       <ArticleAudioPlayer entryId={entryId} />
 
       {/* Content Type Toggle */}
+      {transcription.action && (
+        <div className="mt-3 text-sm text-text-secondary" aria-live="polite">
+          <button
+            type="button"
+            data-transcribe=""
+            className="text-accent transition-colors hover:text-text disabled:text-text-secondary"
+            disabled={transcription.busy}
+            onClick={() => {
+              transcription.run()
+              selectTab("transcript")
+            }}
+          >
+            {t(transcription.action)}
+          </button>
+          {transcription.note && <p className="mt-1 text-xs">{t(transcription.note)}</p>}
+        </div>
+      )}
       <TranscriptToggle
-        showTranscript={showTranscript}
-        onToggle={setShowTranscript}
-        hasTranscript={!!subtitles}
+        value={tab}
+        onToggle={selectTab}
+        hasTranscript={hasTranscript}
+        hasOriginal={hasOriginal}
       />
 
       <WrappedElementProvider>
@@ -82,10 +109,11 @@ export const ArticleLayout: React.FC<EntryLayoutProps> = ({
           )}
           <ErrorBoundary fallback={EntryRenderError}>
             <ReadabilityNotice entryId={entryId} />
-            {showTranscript ? (
+            {tab !== "content" ? (
               <MediaTranscript
                 className="prose !max-w-full dark:prose-invert"
                 srt={subtitles}
+                segments={tab === "source" && hasOriginal ? undefined : transcription.segments}
                 entryId={entryId}
                 type="transcription"
               />

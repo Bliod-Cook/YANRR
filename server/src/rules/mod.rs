@@ -320,6 +320,8 @@ pub struct EntrySettings {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub summary: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub transcription: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub readability: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub source_content: Option<bool>,
@@ -344,6 +346,7 @@ impl EntrySettings {
     fn add(&mut self, other: &Self) {
         let switches = [
             (&mut self.summary, other.summary),
+            (&mut self.transcription, other.transcription),
             (&mut self.readability, other.readability),
             (&mut self.source_content, other.source_content),
             (&mut self.silence, other.silence),

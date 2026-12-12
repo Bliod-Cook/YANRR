@@ -3,17 +3,18 @@ import {
   availableActionMap,
   filterFieldOptions,
   filterOperatorOptions,
+  isActionOffered,
 } from "@follow/store/action/constant"
 import { useActionRule } from "@follow/store/action/hooks"
 import type { ActionModel } from "@follow/store/action/store"
 import { actionActions } from "@follow/store/action/store"
-import type { ActionFilterItem, ActionId } from "@follow-app/client-sdk"
+import type { ActionFilterItem } from "@follow-app/client-sdk"
 import { merge } from "es-toolkit/compat"
 import { useTranslation } from "react-i18next"
 import { View } from "react-native"
 import * as DropdownMenu from "zeego/dropdown-menu"
 
-import { useAiEnabled } from "@/src/atoms/server-configs"
+import { useServerConfigs } from "@/src/atoms/server-configs"
 import { SwipeableItem } from "@/src/components/common/SwipeableItem"
 import {
   NavigationBlurEffectHeaderView,
@@ -280,25 +281,18 @@ const extendedAvailableActionList = Object.values(
 ) as (ActionAction & {
   onNavigate?: (router: Navigation, index: number) => void
 })[]
-const AI_ACTIONS = new Set<ActionId>(["summary", "translation"])
 
 const ActionSection: React.FC<{
   rule: ActionModel
   index: number
 }> = ({ rule, index }) => {
   const { t } = useTranslation("settings")
-  const aiEnabled = useAiEnabled()
-  const availableActions = aiEnabled
-    ? extendedAvailableActionList
-    : extendedAvailableActionList.filter((action) => !AI_ACTIONS.has(action.value))
-  const enabledActions = availableActions.filter(
-    (action) =>
-      (rule.result as Record<string, unknown>)[action.value as unknown as string] !== undefined,
+  const configs = useServerConfigs()
+  const availableActions = extendedAvailableActionList.filter((action) =>
+    isActionOffered(action.value, configs, rule.result),
   )
-  const notEnabledActions = availableActions.filter(
-    (action) =>
-      (rule.result as Record<string, unknown>)[action.value as unknown as string] === undefined,
-  )
+  const enabledActions = availableActions.filter((action) => rule.result[action.value])
+  const notEnabledActions = availableActions.filter((action) => !rule.result[action.value])
   const navigation = useNavigation()
   const colors = useColors()
   return (
@@ -314,7 +308,7 @@ const ActionSection: React.FC<{
                   ns: "common",
                 }),
                 onPress: () => {
-                  actionActions.deleteRuleAction(index, action.value as ActionId)
+                  actionActions.deleteRuleAction(index, action.value)
                 },
                 backgroundColor: colors.red,
               },

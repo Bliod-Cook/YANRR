@@ -13,6 +13,7 @@
   "actions.action_card.add": "Add",
   "actions.action_card.all": "All",
   "actions.action_card.and": "And",
+  "actions.action_card.auto_transcription": "Auto-transcribe new audio",
   "actions.action_card.block": "Block",
   "actions.action_card.block_rules": "Block Rules",
   "actions.action_card.custom_filters": "Custom Filters",

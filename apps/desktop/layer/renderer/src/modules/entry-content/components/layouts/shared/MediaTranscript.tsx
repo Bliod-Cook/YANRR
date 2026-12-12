@@ -1,3 +1,4 @@
+import type { TranscriptSegment } from "@follow/store/api-contract"
 import { useEntry } from "@follow/store/entry/hooks"
 import { cn } from "@follow/utils"
 import { checkLanguage } from "@follow/utils/language"
@@ -10,6 +11,7 @@ import { AudioPlayer, useAudioPlayerAtomSelector } from "~/atoms/player"
 const MAX_PARAGRAPH_LENGTH = 300
 
 interface SubtitleItem {
+  speaker?: string
   index: number
   startTime: string
   endTime: string
@@ -20,6 +22,7 @@ interface SubtitleItem {
 
 interface MediaTranscriptProps {
   className?: string
+  segments?: TranscriptSegment[]
   srt: string | undefined
   entryId: string | undefined
   style?: React.CSSProperties
@@ -348,6 +351,7 @@ export const MediaTranscript: React.FC<MediaTranscriptProps> = ({
   className,
   style,
   srt,
+  segments,
   entryId,
   type = "transcription",
 }) => {
@@ -364,20 +368,34 @@ export const MediaTranscript: React.FC<MediaTranscriptProps> = ({
 
   // Get the audio URL for this entry to support cross-audio jumping
   const entry = useEntry(entryId, (state) => ({
-    audioUrl: state.attachments?.find((att) => att.mime_type?.startsWith("audio/"))?.url,
+    audioUrl: state.attachments?.find((att) => att.mime_type?.startsWith("audio/") && att.url)?.url,
   }))
 
   // Check if the current playing audio matches this transcript's entry
   const isCurrentAudio = playerEntryId === entryId
 
   const parsed = useMemo<{ subtitles: SubtitleItem[] } | { error: unknown } | null>(() => {
+    // Speaker changes are boundaries, even for short consecutive English sentences.
+    if (segments) {
+      return {
+        subtitles: segments.map(({ speaker, startMs, endMs, text }, index) => ({
+          index,
+          speaker,
+          text,
+          startTime: formatTimeString(startMs / 1000),
+          endTime: formatTimeString(endMs / 1000),
+          startTimeInSeconds: startMs / 1000,
+          endTimeInSeconds: endMs / 1000,
+        })),
+      }
+    }
     if (!srt) return null
     try {
       return { subtitles: parseSrt(srt) }
     } catch (error) {
       return { error }
     }
-  }, [srt])
+  }, [srt, segments])
 
   const handleTimeJump = useEventCallback((timeInSeconds: number) => {
     if (disableJump) return
@@ -403,7 +421,7 @@ export const MediaTranscript: React.FC<MediaTranscriptProps> = ({
     }
   })
 
-  if (!parsed) {
+  if (!parsed || ("subtitles" in parsed && parsed.subtitles.length === 0)) {
     return (
       <div className={cn("p-4 text-center text-text-secondary", className)}>
         {t("entry_content.transcript.empty")}
@@ -480,6 +498,7 @@ const TranscriptCue = memo(
             : "border-transparent hover:bg-fill-secondary hover:shadow-sm",
           isPast && "opacity-50",
         )}
+        data-speaker={subtitle.speaker}
         onClick={() => !disableJump && onJump(subtitle.startTimeInSeconds)}
       >
         <div className="flex items-start gap-4">
@@ -516,6 +535,11 @@ const TranscriptCue = memo(
 
           {/* Content */}
           <div className="min-w-0 flex-1">
+            {subtitle.speaker && (
+              <span className="text-xs font-medium text-accent">
+                {t("entry_content.transcript.speaker", { speaker: subtitle.speaker })}
+              </span>
+            )}
             <p
               className={cn(
                 "text-sm leading-relaxed transition-all duration-300",

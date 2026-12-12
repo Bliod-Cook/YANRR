@@ -13,6 +13,7 @@
   "actions.action_card.add": "追加",
   "actions.action_card.all": "すべて",
   "actions.action_card.and": "と",
+  "actions.action_card.auto_transcription": "新着音声の自動文字起こし",
   "actions.action_card.block": "ブロック",
   "actions.action_card.block_rules": "ブロックルール",
   "actions.action_card.custom_filters": "カスタムフィルター",
