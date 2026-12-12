@@ -114,6 +114,12 @@ async fn opml_import_and_export() {
     ];
     expected.sort();
     assert_eq!(exported, expected);
+    let reimport = import(json!({"items":[{"url":expanded}]})).await;
+    assert_eq!(
+        urls(&reimport["data"]["conflictItems"]),
+        [expanded.as_str()]
+    );
+    assert_eq!(reimport["data"]["successfulItems"], json!([]));
     let by_view = app.get("/api/subscriptions/export").await;
     let by_view = opml::parse(&by_view.bytes().await.unwrap()).unwrap();
     for outline in by_view {

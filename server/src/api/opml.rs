@@ -77,13 +77,21 @@ pub async fn import(
         .into_iter()
         .filter(|outline| seen.insert(outline.url.clone()));
 
+    let instance = state.config.rsshub.url.trim_end_matches('/');
     let followed: HashMap<_, _> = subscription::Entity::find()
         .filter(subscription::Column::UserId.eq(&user.id))
         .find_also_related(feed::Entity)
         .all(&state.db)
         .await?
         .into_iter()
-        .filter_map(|(_, feed)| feed.map(|feed| (feed.url, feed.id)))
+        .filter_map(|(_, feed)| feed)
+        .flat_map(|feed| {
+            let expanded = feed
+                .url
+                .strip_prefix("rsshub://")
+                .map(|route| (format!("{instance}/{route}"), feed.id));
+            std::iter::once((feed.url, feed.id)).chain(expanded)
+        })
         .collect();
     let item = |id: Option<i64>, outline: &opml::Outline| json!({ "id": id.map(|id| id.to_string()), "url": outline.url, "title": outline.title });
     let (mut successful, mut conflicts, mut errors) = (Vec::new(), Vec::new(), Vec::new());
