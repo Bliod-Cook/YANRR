@@ -672,3 +672,40 @@ async fn live_interview() {
     }
     panic!("still processing");
 }
+
+#[tokio::test]
+async fn merging_a_duplicate_episode_reuses_its_transcription() {
+    let f = Fixtures::spawn().await;
+    let app = server(f.url(""), "secret".into()).await;
+    let old_id = episode(&app, &f, AUDIO, 4).await;
+    let source = json(app.post("/api/entries", json!({})).await).await;
+    let feed_id = source["data"][0]["feeds"]["id"]
+        .as_str()
+        .unwrap()
+        .parse()
+        .unwrap();
+    let same = json!({"id":"podcast", "title":"Interview", "attachments":[{"url":AUDIO,"mime_type":"audio/mpeg"}]});
+    f.set("/target", Reply::Body(json_feed(json!([same]))));
+    yanrr::fetch::add_feed(&app.state, &f.url("/target"))
+        .await
+        .unwrap();
+    f.set(SUBMIT, Reply::Body(json!({"id":"job-1","status":"completed","audio_duration":1,"utterances":[{"speaker":"A","start":0,"end":1000,"text":"one"}]}).to_string()));
+    assert!(
+        app.post(API, json!({"entryId":old_id}))
+            .await
+            .status()
+            .is_success()
+    );
+    assert!(yanrr::transcription::run_next(&app.state).await.unwrap());
+    f.set("/show", Reply::MovedTo("/target"));
+    yanrr::fetch::refresh_feed(&app.state, feed_id)
+        .await
+        .unwrap();
+    let after = json(app.post("/api/entries", json!({})).await).await;
+    let new_id = after["data"][0]["entries"]["id"].as_str().unwrap();
+    assert_ne!(old_id, new_id);
+    let answer = json(app.post(API, json!({"entryId":new_id})).await).await;
+    assert_eq!(answer["data"]["status"], "completed");
+    assert!(!yanrr::transcription::run_next(&app.state).await.unwrap());
+    assert_eq!(f.requests(SUBMIT).len(), 1);
+}
