@@ -38,7 +38,7 @@ const toItem = ({ id, feedId, publishedAt, insertedAt }: ServedEntry) => ({
  * fails a request while `fail` is set. A request waits while `hold` is set, until it is released.
  */
 const createEntriesServer = (entries: ServedEntry[]) => {
-  const state = { entries, fail: false, hold: undefined as Promise<void> | undefined }
+  const state = { entries, requests: 0, fail: false, hold: undefined as Promise<void> | undefined }
   const handle = async (request: IncomingMessage, response: ServerResponse) => {
     // The test window has another origin than the server
     response.setHeader("access-control-allow-origin", request.headers.origin ?? "*")
@@ -47,6 +47,7 @@ const createEntriesServer = (entries: ServedEntry[]) => {
       response.end()
       return
     }
+    state.requests++
     let body = ""
     for await (const chunk of request) body += chunk
     const { feedId, limit = 20, cursorId } = JSON.parse(body || "{}")
@@ -149,6 +150,18 @@ describe("useEntriesQuery against a server", () => {
     await refresh()
 
     await until(() => expect(result?.entriesIds).toEqual(["b", "a"]))
+  })
+
+  it("skips unrelated arrivals even when the current list is fully loaded", async () => {
+    await listen(fourEntries)
+    await show()
+    await loadNextPage()
+    await loadNextPage()
+    const requests = server.state.requests
+    await act(async () => {
+      await refreshEntriesHead({ views: [FeedViewType.Articles], sourceIds: new Set(["feed-2"]) })
+    })
+    expect(server.state.requests).toBe(requests)
   })
 
   it("refresh forgets rows past a short page", async () => {

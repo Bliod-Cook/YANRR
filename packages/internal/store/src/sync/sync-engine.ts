@@ -91,11 +91,11 @@ interface PullSummary {
   /** An action changed unread counters in a way only a recount can resolve. */
   refreshCollections: boolean
   refreshUnread: boolean
-  /** Views whose timelines changed structurally: a subscription moved. */
   visibilityChanged: boolean
+  /** Views whose timelines changed structurally: a subscription moved. */
   invalidateViews: Set<FeedViewType>
-  /** Views that received new entries; only the head of their lists needs fetching. */
   newEntryViews: Set<FeedViewType>
+  newEntrySources: Set<string>
   /** When the newest of those entries was logged, to skip lists fetched after it. */
   newestEntryAt: number
 }
@@ -106,6 +106,7 @@ const createPullSummary = (): PullSummary => ({
   visibilityChanged: false,
   invalidateViews: new Set(),
   newEntryViews: new Set(),
+  newEntrySources: new Set(),
   newestEntryAt: 0,
 })
 
@@ -179,6 +180,7 @@ class SyncEngine {
    * until the next return to the app, which is when they are brought up to date.
    */
   private pendingNewEntryViews = new Set<FeedViewType>()
+  private pendingNewEntrySources = new Set<string>()
   private pendingNewestEntryAt = 0
   private pulling: Promise<void> | null = null
   /** Pulls and recounts asked for by the UI, one after the other */
@@ -428,6 +430,7 @@ class SyncEngine {
     this.actionFailures = 0
     this.unhandledModels.clear()
     this.pendingNewEntryViews.clear()
+    this.pendingNewEntrySources.clear()
     this.pendingNewestEntryAt = 0
     setSyncEngineActive(false)
     setSyncEngineBootstrapping(false)
@@ -527,6 +530,7 @@ class SyncEngine {
     for (const view of summary.newEntryViews) {
       this.pendingNewEntryViews.add(view)
     }
+    for (const id of summary.newEntrySources) this.pendingNewEntrySources.add(id)
     this.pendingNewestEntryAt = Math.max(this.pendingNewestEntryAt, summary.newestEntryAt)
     if (reason === "interval" || reason === "ack") return
 
@@ -536,14 +540,17 @@ class SyncEngine {
   /** Fetches the new entries owed to the lists on screen, keeping them owed when that fails */
   private async flushPendingHead() {
     const views = Array.from(this.pendingNewEntryViews)
+    const sourceIds = this.pendingNewEntrySources
+    this.pendingNewEntrySources = new Set()
     const since = this.pendingNewestEntryAt
     this.pendingNewEntryViews.clear()
     this.pendingNewestEntryAt = 0
     if (views.length === 0) return
 
-    await refreshEntriesHead({ views, since }).catch((error) => {
+    await refreshEntriesHead({ views, sourceIds, since }).catch((error) => {
       console.error("[sync-engine] failed to fetch new entries", error)
       for (const view of views) this.pendingNewEntryViews.add(view)
+      for (const id of sourceIds) this.pendingNewEntrySources.add(id)
       this.pendingNewestEntryAt = Math.max(this.pendingNewestEntryAt, since)
     })
   }
@@ -805,6 +812,7 @@ class SyncEngine {
     if (!data.isInbox && !subscription) return
 
     page.dirtyFeedIds.add(id)
+    summary.newEntrySources.add(id)
     addView(summary.newEntryViews, data.isInbox ? FeedViewType.Articles : subscription?.view)
     const loggedAt = Date.parse(action.createdAt)
     if (Number.isFinite(loggedAt)) {

@@ -1006,6 +1006,7 @@ describe("syncEngine", () => {
 
     expect(useUnreadStore.getState().data["feed-1"]).toBe(3)
     expect(refreshEntriesHeadMock).toHaveBeenCalledWith({
+      sourceIds: new Set(["feed-1"]),
       views: expect.arrayContaining([FeedViewType.Videos, FeedViewType.All]),
       since: Date.parse("2026-09-16T08:00:00.000Z"),
     })
@@ -1588,6 +1589,7 @@ describe("syncEngine", () => {
 
     expect(refreshEntriesHeadMock).toHaveBeenCalledTimes(1)
     expect(refreshEntriesHeadMock).toHaveBeenCalledWith({
+      sourceIds: new Set(["feed-1"]),
       views: expect.arrayContaining([FeedViewType.Articles, FeedViewType.All]),
       since: Date.parse("2026-09-18T09:00:00.000Z"),
     })

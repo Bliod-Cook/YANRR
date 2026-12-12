@@ -34,6 +34,7 @@ import type {
 import {
   ENTRIES_PAGE_SIZE,
   getEffectiveEntrySortOrder,
+  getEntriesParams,
   isTimelineEntriesSource,
   markPageEnd,
   mergeEntriesHead,
@@ -199,9 +200,11 @@ const CLOCK_SKEW_MARGIN_MS = 5 * 60 * 1000
  */
 export const refreshEntriesHead = async ({
   views,
+  sourceIds,
   since,
 }: {
   views: FeedViewType[]
+  sourceIds?: ReadonlySet<string>
   /** Lists fetched after this moment already contain the new entries. */
   since?: number
 }) => {
@@ -209,12 +212,17 @@ export const refreshEntriesHead = async ({
   const queries = client.getQueryCache().findAll({
     predicate: (query) => {
       const { queryKey } = query
-      return (
-        Array.isArray(queryKey) &&
-        queryKey[0] === "entries" &&
-        (views.includes(queryKey[3] as FeedViewType) ||
-          (queryKey[3] == null && !!(queryKey[1] || queryKey[2] || queryKey[5])))
-      )
+      if (!Array.isArray(queryKey) || queryKey[0] !== "entries") return false
+      const params = readEntriesQueryKey(queryKey)
+      if (sourceIds) {
+        const { feedId, inboxId, feedIdList } = getEntriesParams(params)
+        if (inboxId) return sourceIds.has(inboxId)
+        if (feedId) return sourceIds.has(feedId)
+        if (feedIdList) return feedIdList.some((id) => sourceIds.has(id))
+      }
+      return params.view == null
+        ? !!(params.feedId || params.inboxId || params.feedIdList)
+        : views.includes(params.view)
     },
   })
 
