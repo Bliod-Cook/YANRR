@@ -68,6 +68,8 @@ async fn web_build_served_with_spa_fallback() {
     std::fs::create_dir(dir.path().join("assets")).unwrap();
     let script = "run();\n".repeat(100);
     std::fs::write(dir.path().join("assets/app.js"), &script).unwrap();
+    std::fs::create_dir(dir.path().join("vendor")).unwrap();
+    std::fs::write(dir.path().join("vendor/lib.js"), &script).unwrap();
     let web_dir = dir.path().to_path_buf();
     let app = TestApp::spawn_with(|config| config.server.web_dir = Some(web_dir)).await;
     let cache_control = |res: &reqwest::Response| res.headers()[header::CACHE_CONTROL].clone();
@@ -78,6 +80,12 @@ async fn web_build_served_with_spa_fallback() {
     let res = app.get("/favicon.ico").await;
     assert_eq!(res.text().await.unwrap(), "<html>app</html>");
 
+    let vendor = app.get("/vendor/lib.js").await;
+    assert_eq!(
+        cache_control(&vendor),
+        "public, max-age=31536000, immutable"
+    );
+    assert_eq!(app.get("/vendor/gone.js").await.status(), 404);
     let asset = app.get("/assets/app.js").await;
     assert_eq!(cache_control(&asset), "public, max-age=31536000, immutable");
     assert_eq!(asset.text().await.unwrap(), script);
