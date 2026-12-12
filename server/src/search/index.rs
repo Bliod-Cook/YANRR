@@ -1,6 +1,6 @@
 //! The search index: candidate terms of each entry and of its title, with nothing stored.
 
-use std::{collections::BTreeSet, ops::Bound};
+use std::ops::Bound;
 
 use tantivy::{
     DocId, IndexWriter, Score, Searcher, SegmentReader, TantivyDocument, Term,
@@ -63,7 +63,10 @@ impl Terms {
 
     fn add(&self, target: &mut TantivyDocument, document: &Document) {
         target.add_text(self.cjk, grams(&document.runs));
-        target.add_text(self.word, joined(document.words.iter().cloned()));
+        target.add_text(
+            self.word,
+            joined(document.words.iter().map(String::as_str).collect()),
+        );
     }
 
     /// Positions are needed only for title ranking. Separate CJK runs with a non-CJK
@@ -78,7 +81,10 @@ impl Terms {
             chars.push_str("| ");
         }
         target.add_text(self.cjk, chars);
-        target.add_text(self.word, joined(document.words.iter().cloned()));
+        target.add_text(
+            self.word,
+            joined(document.words.iter().map(String::as_str).collect()),
+        );
     }
 
     fn title_query(&self, token: &Token) -> Box<dyn Query> {
@@ -189,19 +195,24 @@ impl Fields {
 fn grams(runs: &[String]) -> String {
     let mut terms = Vec::new();
     for run in runs {
-        let chars: Vec<char> = run.chars().collect();
-        terms.extend(chars.iter().map(char::to_string));
-        terms.extend(chars.windows(3).map(String::from_iter));
-        if chars.len() >= 2 {
-            terms.push(String::from_iter(&chars[chars.len() - 2..]));
+        // Each start but the last also yields a trigram, or a pair at the end.
+        let mut ends = run.char_indices().skip(3);
+        for (at, c) in run.char_indices() {
+            let next = at + c.len_utf8();
+            terms.push(&run[at..next]);
+            if next < run.len() {
+                let end = ends.next().map_or(run.len(), |(end, _)| end);
+                terms.push(&run[at..end]);
+            }
         }
     }
     joined(terms)
 }
 
-fn joined(terms: impl IntoIterator<Item = String>) -> String {
-    let distinct: BTreeSet<String> = terms.into_iter().collect();
-    distinct.into_iter().collect::<Vec<_>>().join(" ")
+fn joined(mut terms: Vec<&str>) -> String {
+    terms.sort_unstable();
+    terms.dedup();
+    terms.join(" ")
 }
 
 /// A query on the index: entries it looks among that may match `tokens`, ranked by the terms in their title.
@@ -337,6 +348,8 @@ fn prefix(field: Field, text: &str) -> Box<dyn Query> {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeSet;
+
     use tantivy::Index;
 
     use super::*;
