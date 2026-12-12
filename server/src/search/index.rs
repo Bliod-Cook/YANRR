@@ -238,7 +238,7 @@ impl Plan {
             clauses.push(clause);
             verify |= check;
         }
-        let within: Box<dyn Query> = Box::new(TermSetQuery::new(match within {
+        let scope = match within {
             Within::Sources(sources) => sources
                 .iter()
                 .map(|source| Term::from_field_text(fields.source, source))
@@ -247,7 +247,12 @@ impl Plan {
                 .iter()
                 .map(|id| Term::from_field_u64(fields.id, *id))
                 .collect(),
-        }));
+        };
+        // A single feed or inbox only needs one posting list.
+        let within: Box<dyn Query> = match scope.as_slice() {
+            [only] => Box::new(TermQuery::new(only.clone(), IndexRecordOption::Basic)),
+            _ => Box::new(TermSetQuery::new(scope)),
+        };
         let query: Box<dyn Query> = if clauses.is_empty() {
             Box::new(EmptyQuery)
         } else {
