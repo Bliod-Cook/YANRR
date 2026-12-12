@@ -103,7 +103,7 @@ export const AudioPlayer = {
 
     this.audio.onended = () => this.pause()
 
-    const currentActionId = this.__currentActionId
+    const currentActionId = ++this.__currentActionId
     return this.audio
       .play()
       .then(() => {
@@ -132,7 +132,6 @@ export const AudioPlayer = {
     this.audio.pause()
   },
   play() {
-    ++this.__currentActionId
     this.mount(getAudioPlayerAtomValue())
   },
   pause() {
@@ -161,6 +160,7 @@ export const AudioPlayer = {
     }
   },
   close() {
+    ++this.__currentActionId
     setAudioPlayerAtomValue({
       ...getAudioPlayerAtomValue(),
       show: false,

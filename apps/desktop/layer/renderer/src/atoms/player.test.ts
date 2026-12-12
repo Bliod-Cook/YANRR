@@ -18,3 +18,26 @@ test("resumes a saved muted episode with the audio element muted", async () => {
     localStorage.removeItem(key)
   }
 })
+
+test("a late failure from the first source cannot pause a second source", async () => {
+  const { AudioPlayer } = await import("./player")
+  let reject!: (e: Error) => void
+  const first = new Promise<void>((_, r) => (reject = r))
+  vi.spyOn(AudioPlayer.audio, "play").mockReturnValueOnce(first).mockResolvedValue(undefined)
+  try {
+    const pending = AudioPlayer.mount({
+      entryId: "entry1",
+      src: "https://example.org/a.mp3",
+      currentTime: 0,
+    })
+    await AudioPlayer.mount({ entryId: "entry2", src: "https://example.org/b.mp3", currentTime: 0 })
+    expect(AudioPlayer.get().status).toBe("playing")
+    reject(new DOMException("first load failure", "NotSupportedError"))
+    await pending
+
+    expect(AudioPlayer.get().status).toBe("playing")
+  } finally {
+    AudioPlayer.close()
+    vi.restoreAllMocks()
+  }
+})
