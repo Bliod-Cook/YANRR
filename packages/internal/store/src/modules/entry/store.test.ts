@@ -32,6 +32,7 @@ vi.mock("@follow/database/services/collection", () => ({
 
 vi.mock("@follow/database/services/entry", () => ({
   EntryService: {
+    patch: vi.fn(),
     getEntryMany: entryGetManyMock,
     getEntriesToHydrate: vi.fn(),
     upsertMany: entryUpsertManyMock,
@@ -383,6 +384,23 @@ describe("entrySyncServices.fetchEntryDetail", () => {
   beforeEach(() => {
     useEntryStore.setState({ data: {}, entryIdSet: new Set() })
     apiContext.provide({ entries: { get: getEntryMock } } as unknown as FollowAPI)
+  })
+
+  it("refresh media when opening a cached entry", async () => {
+    const media = [{ type: "photo", url: "https://example.org/a.jpg" }]
+    getEntryMock.mockResolvedValue({
+      data: { feeds, entries: { ...entries, id, media }, read: false },
+    })
+    await entrySyncServices.fetchEntryDetail(id)
+    getEntryMock.mockResolvedValue({
+      data: {
+        feeds,
+        entries: { ...entries, id, media: [{ ...media[0], width: 640, height: 480 }] },
+        read: true,
+      },
+    })
+    const response = await entrySyncServices.fetchEntryDetail(id)
+    expect(useEntryStore.getState().data[id]?.media).toEqual(response?.media)
   })
 
   it("stores the read state the server reports, keeping the known one when it reports none", async () => {

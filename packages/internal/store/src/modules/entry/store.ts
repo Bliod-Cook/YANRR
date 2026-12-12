@@ -1,7 +1,7 @@
 import { FeedViewType } from "@follow/constants"
 import { EntryService } from "@follow/database/services/entry"
 import { isBizId } from "@follow/utils"
-import { cloneDeep } from "es-toolkit"
+import { cloneDeep, isEqual } from "es-toolkit"
 import { debounce } from "es-toolkit/compat"
 
 import type { EntryListRequest } from "../../api-contract"
@@ -525,6 +525,13 @@ class EntrySyncServices {
     if (!currentEntry && entry) {
       await entryActions.upsertMany([entry])
     } else {
+      if (entry?.media && !isEqual(entry.media, currentEntry?.media)) {
+        immerSet((draft) => {
+          const cached = draft.data[entryId]
+          if (cached) cached.media = entry.media
+        })
+        await EntryService.patch({ id: entryId, media: entry.media })
+      }
       if (entry?.content && currentEntry?.content !== entry.content) {
         await entryActions.updateEntryContent({ entryId, content: entry.content })
       }
