@@ -96,18 +96,27 @@ fn terms(text: &str) -> impl Iterator<Item = (Match<'_>, bool)> {
         .map(|term| (term, CJK_RUN.is_match(term.as_str())))
 }
 
-/// The terms of `text`, compared in NFKC and lower case.
-fn tokens(text: &str) -> Vec<Token> {
-    terms(&Folded::new(text).text)
-        .map(|(term, cjk)| {
-            let term = term.as_str().into();
-            if cjk {
-                Token::Cjk(term)
-            } else {
-                Token::Word(term)
-            }
-        })
-        .collect()
+/// Indexing and querying need only the folded text, without a source offset per character.
+fn normalized(text: &str) -> String {
+    if text.is_ascii() {
+        text.to_ascii_lowercase()
+    } else if is_nfkc_quick(text.chars()) == IsNormalized::Yes {
+        text.chars().flat_map(char::to_lowercase).collect()
+    } else {
+        text.nfkc().flat_map(char::to_lowercase).collect()
+    }
+}
+
+/// The terms of normalized text, in order.
+fn tokens(text: &str) -> impl Iterator<Item = Token> + '_ {
+    terms(text).map(|(term, cjk)| {
+        let term = term.as_str().into();
+        if cjk {
+            Token::Cjk(term)
+        } else {
+            Token::Word(term)
+        }
+    })
 }
 
 /// Whether `found`, a word of a text, is `word` of a query: the whole of it or, from three characters, its start.
@@ -269,7 +278,7 @@ pub struct Document {
 
 impl Document {
     fn add(&mut self, text: &str) {
-        for token in tokens(text) {
+        for token in tokens(&normalized(text)) {
             match token {
                 Token::Cjk(run) => self.runs.push(run),
                 Token::Word(word) => self.words.push(word),
@@ -294,7 +303,7 @@ pub fn document(title: Option<&str>, description: Option<&str>, content: Option<
 /// The distinct terms of a query; none when it has only punctuation.
 pub fn query(text: &str) -> Vec<Token> {
     let mut terms = Vec::new();
-    for token in tokens(text) {
+    for token in tokens(&normalized(text)) {
         if !terms.contains(&token) {
             terms.push(token);
         }
@@ -403,6 +412,18 @@ mod tests {
 
     fn title_marks(title: &str, text: &str) -> Vec<String> {
         highlight(Some(title), None, None, &query(text)).title
+    }
+
+    #[test]
+    fn indexing_and_highlighting_fold_the_same_text() {
+        for text in [
+            "The API, 123",
+            "开源 𠀀語 한글",
+            "ＡＰＩ ｹﾞｰﾑ Cafe\u{301} ㍿",
+            "İstanbul \u{1100}\u{1161} Ａ\u{30a}",
+        ] {
+            assert_eq!(normalized(text), Folded::new(text).text, "{text}");
+        }
     }
 
     #[test]
