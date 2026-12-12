@@ -123,7 +123,8 @@ impl Scope {
         !self.is_collection()
             && self.list_id.is_none()
             && self.inbox_id.is_none()
-            && self.feed_ids().is_empty()
+            && self.feed_id.is_none()
+            && self.feed_id_list.is_none()
     }
 
     /// A condition on [`TIMELINE`], or `None` when the scope covers no feed entry.
@@ -138,7 +139,7 @@ impl Scope {
         if self.is_collection() {
             conditions.push("c.entry_id IS NOT NULL".to_string());
             conditions.extend(view.map(|view| format!("c.view = {}", params.bind(view))));
-        } else if !feed_ids.is_empty() {
+        } else if self.feed_id_list.is_some() || !feed_ids.is_empty() {
             // Any feed, followed or not, so feeds can be previewed.
             let feed_ids: Vec<_> = feed_ids
                 .into_iter()
@@ -188,7 +189,7 @@ impl search::Scope for Scope {
                 return Ok(Some(search::Within::Entries(ids)));
             }
             let feed_ids = self.feed_ids();
-            if !feed_ids.is_empty() {
+            if self.feed_id_list.is_some() || !feed_ids.is_empty() {
                 let feeds = feed_ids.into_iter().filter_map(|id| id::parse(id));
                 let sources = feeds.map(|id| format!("f{id}")).collect();
                 return Ok(Some(search::Within::Sources(sources)));

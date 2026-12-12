@@ -154,6 +154,10 @@ async fn mark_all_read_respects_filters() {
     };
 
     assert_eq!(mark_all(json!({ "listId": "1" })).await, json!({}));
+    let empty = json!({ "feedIdList": [] });
+    assert_eq!(mark_all(empty.clone()).await, json!({}));
+    let listed = json(app.post("/api/entries", empty).await).await;
+    assert_eq!(listed["data"], json!([]));
     // The fixture's posts were published on October 5 and 6.
     let october_6 = "2026-10-06T00:00:00Z".parse::<DateTime<Utc>>().unwrap();
     let range = json!({
