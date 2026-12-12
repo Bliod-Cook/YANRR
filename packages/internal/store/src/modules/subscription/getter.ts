@@ -23,14 +23,14 @@ export const getSubscriptionByEntryId = (entryId: string | undefined) => {
   return getSubscriptionByFeedId(entry.feedId ?? undefined)
 }
 
-export const getSubscribedFeedIdAndInboxHandlesByView = ({
+export const getSubscribedSourcesByView = ({
   view,
   excludeHidden,
 }: {
   view: FeedViewType | undefined
   excludeHidden: boolean
-}): string[] => {
-  if (typeof view !== "number") return []
+}) => {
+  if (typeof view !== "number") return { feedIds: [], inboxIds: [] }
   const state = useSubscriptionStore.getState()
 
   const feedIds = Array.from(state.feedIdByView[view] ?? []).filter(
@@ -42,6 +42,13 @@ export const getSubscribedFeedIdAndInboxHandlesByView = ({
       ? getInboxList().map((i) => i.id)
       : []
 
+  return { feedIds, inboxIds }
+}
+
+export const getSubscribedFeedIdAndInboxHandlesByView = (
+  options: Parameters<typeof getSubscribedSourcesByView>[0],
+) => {
+  const { feedIds, inboxIds } = getSubscribedSourcesByView(options)
   return [...feedIds, ...inboxIds]
 }
 

@@ -26,7 +26,7 @@ import { defineTransactionKind, transactionQueue } from "../../sync/transaction-
 import { getEntry } from "../entry/getter"
 import { entryActions } from "../entry/store"
 import { setFeedUnreadDirty } from "../feed/hooks"
-import { getSubscribedFeedIdAndInboxHandlesByView } from "../subscription/getter"
+import { getSubscribedSourcesByView } from "../subscription/getter"
 import type {
   FeedIdOrInboxHandle,
   InsertedBeforeTimeRangeFilter,
@@ -336,11 +336,15 @@ class UnreadSyncService {
     } else if (filter?.inboxId) {
       await this.markAllAsRead({ ids: [filter.inboxId], time, args })
     } else {
-      const feedIdAndInboxHandles = getSubscribedFeedIdAndInboxHandlesByView({
-        view,
-        excludeHidden: true,
-      })
-      await this.markAllAsRead({ ids: feedIdAndInboxHandles, time, args })
+      const { feedIds, inboxIds } = getSubscribedSourcesByView({ view, excludeHidden: true })
+      // The view can acquire different subscribers while offline. Queue explicit
+      // sources, with one request per inbox because inbox IDs are a separate scope.
+      await Promise.all([
+        this.markAllAsRead({ ids: feedIds, time, args: { ...args, feedIdList: feedIds } }),
+        ...inboxIds.map((inboxId) =>
+          this.markAllAsRead({ ids: [inboxId], time, args: { ...args, inboxId } }),
+        ),
+      ])
     }
   }
 

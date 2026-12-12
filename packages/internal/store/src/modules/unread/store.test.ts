@@ -123,6 +123,34 @@ describe("unreadSyncService", () => {
     vi.useRealTimers()
   })
 
+  it("sends the sources visible at the gesture even after a feed changes view", async () => {
+    const { subscriptionActions, useSubscriptionStore } = await import("../subscription/store")
+    const feed = {
+      userId: "user-1",
+      type: "feed" as const,
+      feedId: "feed1",
+      view: FeedViewType.Articles,
+      inboxId: null,
+      createdAt: "2026-01-01",
+      title: null,
+      category: null,
+      hideFromTimeline: null,
+    }
+    subscriptionActions.upsertManyInSession([feed])
+    markAllAsReadMock.mockResolvedValue({ code: 0, data: { read: {} } })
+    try {
+      await unreadSyncService.markBatchAsRead({ view: FeedViewType.Articles })
+      subscriptionActions.patchInSession("feed1", { view: FeedViewType.Audios })
+      subscriptionActions.upsertManyInSession([{ ...feed, feedId: "feed2" }])
+      await flushQueue()
+      expect(markAllAsReadMock).toHaveBeenCalledWith(
+        expect.objectContaining({ feedIdList: ["feed1"] }),
+      )
+    } finally {
+      useSubscriptionStore.setState(useSubscriptionStore.getInitialState(), true)
+    }
+  })
+
   it("marks multiple feed entries as read with one request and one local patch", async () => {
     await seedEntries(createEntry("entry1", "feed1"), createEntry("entry2", "feed1"))
     await seedUnread({ feed1: 2 })
