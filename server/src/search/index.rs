@@ -74,11 +74,13 @@ impl Terms {
     fn add_title(&self, target: &mut TantivyDocument, document: &Document) {
         let mut chars = String::new();
         for run in &document.runs {
+            if !chars.is_empty() {
+                chars.push_str("| ");
+            }
             for ch in run.chars() {
                 chars.push(ch);
                 chars.push(' ');
             }
-            chars.push_str("| ");
         }
         target.add_text(self.cjk, chars);
         target.add_text(
