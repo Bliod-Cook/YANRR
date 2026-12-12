@@ -132,6 +132,10 @@ class EntryServiceStatic implements Resetable {
     return result.sort((a, b) => order.get(a.id)! - order.get(b.id)!)
   }
 
+  async deleteByInbox(handle: string) {
+    await db.delete(entriesTable).where(eq(entriesTable.inboxHandle, handle))
+  }
+
   async deleteMany(entryIds: string[]) {
     if (entryIds.length === 0) return
     await db.delete(entriesTable).where(inArray(entriesTable.id, entryIds))

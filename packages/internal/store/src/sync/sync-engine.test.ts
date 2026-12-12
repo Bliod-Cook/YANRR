@@ -399,6 +399,18 @@ describe("syncEngine", () => {
     expect(useUnreadStore.getState().data["feed-1"]).toBe(3)
   })
 
+  it("delete the inbox with its entries", async () => {
+    await seedCursor(20)
+    await seedEntries({ ...createEntry("in1", "news"), inboxHandle: "news" })
+    deltaMock.mockResolvedValue(
+      deltaResponse([createAction({ id: 21, model: "inbox", action: "D", modelId: "news" })]),
+    )
+    await syncEngine.pull("interval")
+
+    expect(await storedRead()).toEqual({})
+    expect(useEntryStore.getState().data.in1).toBeUndefined()
+  })
+
   it("bootstraps on the first pull and stores the server's sync id", async () => {
     stateMock.mockResolvedValue({ code: 0, data: { lastSyncId: 42 } })
     readsGetMock.mockResolvedValue({ code: 0, data: { "feed-1": 3 }, lastSyncId: 42 })

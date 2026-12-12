@@ -851,6 +851,8 @@ class SyncEngine {
         await SubscriptionService.delete([getSubscriptionDBId(subscription)])
         subscriptionActions.removeManyInSession([getSubscriptionStoreId(subscription)])
       }
+      await EntryService.deleteByInbox(inboxId)
+      entryActions.deleteInboxEntries(inboxId)
       await InboxService.deleteById(inboxId)
       inboxActions.deleteById(inboxId)
       page.unread[inboxId] = 0

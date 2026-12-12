@@ -379,6 +379,17 @@ class EntryActions implements Hydratable {
     })
   }
 
+  deleteInboxEntries(inboxId: InboxId) {
+    immerSet((draft) => {
+      for (const id of draft.entryIdByInbox[inboxId] ?? []) {
+        delete draft.data[id]
+        draft.entryIdSet.delete(id)
+        draft.entryIdByView[FeedViewType.All]!.delete(id)
+      }
+      delete draft.entryIdByInbox[inboxId]
+    })
+  }
+
   deleteInboxEntryById(entryId: EntryId) {
     const entry = get().data[entryId]
     if (!entry || !entry.inboxHandle) return
