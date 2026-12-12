@@ -30,47 +30,35 @@ export const useDeleteSubscription = ({ onSuccess }: { onSuccess?: () => void } 
 
       if (!subscription) return
 
-      // Awaited so a failed request reaches onError; the store rolls the unfollow back
-      const [feed] = await subscriptionSyncService.unsubscribe(subscription.feedId)
-      // Already applied locally; only servers without a change log need the full list.
-      void subscriptionSyncService.refresh()
-
-      if (!feed) return
-
-      const undo = async () => {
-        try {
-          await subscriptionSyncService.subscribe({
-            url: feed.url,
-            view: subscription.view,
-            category: subscription.category,
-            feedId: feed.id,
-            // The custom title, or none so the feed keeps following its own title
-            title: subscription.title,
-            hideFromTimeline: subscription.hideFromTimeline,
-          })
-
-          toast.dismiss(toastId)
-        } catch (error) {
-          toastFetchError(error as Error)
-        }
-      }
-
-      const toastId = toast.warning("", {
-        duration: 3000,
-        // The name the sidebar showed, which is the custom title when there is one
-        description: <UnfollowInfo title={subscription.title || feed.title || ""} undo={undo} />,
-        action: {
-          label: (
-            <span className={"flex items-center gap-1 px-1"}>
-              {t("words.undo")}
-              <Kbd className="inline-flex items-center border border-border bg-transparent bg-none text-white">
-                $mod+Z
-              </Kbd>
-            </span>
-          ),
-          onClick: undo,
-        },
-      })
+      // Hiding is reversible. Deleting the subscription would also delete its read history.
+      const removed = await subscriptionSyncService.unsubscribe(
+        subscription.feedId,
+        (title) =>
+          new Promise<boolean>((resolve) => {
+            const undo = () => {
+              resolve(false)
+              toast.dismiss(toastId)
+            }
+            const toastId = toast.warning("", {
+              duration: 3000,
+              onAutoClose: () => resolve(true),
+              onDismiss: () => resolve(true),
+              description: <UnfollowInfo title={subscription.title || title || ""} undo={undo} />,
+              action: {
+                label: (
+                  <span className={"flex items-center gap-1 px-1"}>
+                    {t("words.undo")}
+                    <Kbd className="inline-flex items-center border border-border bg-transparent bg-none text-white">
+                      $mod+Z
+                    </Kbd>
+                  </span>
+                ),
+                onClick: undo,
+              },
+            })
+          }),
+      )
+      if (removed.length) void subscriptionSyncService.refresh()
     },
 
     onSuccess: (_) => {
@@ -91,7 +79,7 @@ export const useDeleteSubscription = ({ onSuccess }: { onSuccess?: () => void } 
   })
 }
 
-const UnfollowInfo = ({ title, undo }: { title: string; undo: () => any }) => {
+const UnfollowInfo = ({ title, undo }: { title: string; undo: () => void }) => {
   useHotkeys("ctrl+z,meta+z", undo, {
     preventDefault: true,
   })

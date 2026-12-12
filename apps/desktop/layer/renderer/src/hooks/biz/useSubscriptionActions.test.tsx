@@ -10,7 +10,6 @@ import { useBatchUpdateSubscription, useDeleteSubscription } from "./useSubscrip
 
 const mocks = vi.hoisted(() => ({
   unsubscribe: vi.fn(),
-  subscribe: vi.fn(),
   refresh: vi.fn(),
   batchUpdateSubscription: vi.fn(),
   toastWarning: vi.fn(),
@@ -20,7 +19,6 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@follow/store/subscription/store", () => ({
   subscriptionSyncService: {
     unsubscribe: mocks.unsubscribe,
-    subscribe: mocks.subscribe,
     refresh: mocks.refresh,
     batchUpdateSubscription: mocks.batchUpdateSubscription,
   },
@@ -67,11 +65,11 @@ const Probe = () => {
   return null
 }
 
-const undoFromToast = async () => {
-  const options = mocks.toastWarning.mock.calls.at(-1)?.[1] as {
-    action: { onClick: () => Promise<void> }
-  }
-  await options.action.onClick()
+type UnfollowToast = {
+  description: React.ReactElement<{ title: string }>
+  action: { onClick: () => void }
+  onAutoClose: () => void
+  onDismiss: () => void
 }
 
 describe("useDeleteSubscription undo", () => {
@@ -88,7 +86,6 @@ describe("useDeleteSubscription undo", () => {
   beforeEach(async () => {
     vi.clearAllMocks()
     mocks.refresh.mockResolvedValue(undefined)
-    mocks.subscribe.mockResolvedValue(undefined)
 
     host = document.createElement("div")
     document.body.append(host)
@@ -127,66 +124,39 @@ describe("useDeleteSubscription undo", () => {
     expect(mocks.toastFetchError).toHaveBeenCalledWith(error)
   })
 
-  test("follows the feed again with the custom title it had", async () => {
-    mocks.unsubscribe.mockResolvedValue([
-      { type: "feed", id: "feed-1", url: "https://sspai.com/feed", title: "少数派" },
-    ])
-
-    await act(async () => {
-      await deleteSubscription?.mutateAsync({ subscription })
-    })
-    await undoFromToast()
-
-    expect(mocks.subscribe).toHaveBeenCalledWith(
-      expect.objectContaining({
-        url: "https://sspai.com/feed",
-        feedId: "feed-1",
-        title: "My SSPAI",
-        category: "Tech",
-      }),
+  test.each([
+    ["undo", subscription.title, false],
+    ["close", null, true],
+    ["timeout", subscription.title, true],
+  ] as const)("resolves the pending unfollow on %s", async (action, title, remove) => {
+    const feed = { id: "feed-1", title: "SSPAI" }
+    mocks.unsubscribe.mockImplementationOnce(
+      async (_id: string, confirm: (title: string) => Promise<boolean>) => {
+        const pending = confirm(feed.title)
+        const options = mocks.toastWarning.mock.calls.at(-1)?.[1] as UnfollowToast
+        expect(options.description.props.title).toBe(title || feed.title)
+        if (action === "undo") options.action.onClick()
+        if (action === "timeout") options.onAutoClose()
+        else options.onDismiss()
+        const confirmed = await pending
+        expect(confirmed).toBe(remove)
+        return confirmed ? [feed] : []
+      },
     )
-  })
-
-  test("does not turn the feed's own title into a custom title", async () => {
-    mocks.unsubscribe.mockResolvedValue([
-      { type: "feed", id: "feed-1", url: "https://sspai.com/feed", title: "少数派" },
-    ])
 
     await act(async () => {
-      await deleteSubscription?.mutateAsync({ subscription: { ...subscription, title: null } })
+      await deleteSubscription?.mutateAsync({ subscription: { ...subscription, title } })
     })
-    await undoFromToast()
-
-    expect(mocks.subscribe).toHaveBeenCalledWith(expect.objectContaining({ title: null }))
+    expect(mocks.unsubscribe).toHaveBeenCalledWith(subscription.feedId, expect.any(Function))
+    expect(mocks.refresh).toHaveBeenCalledTimes(remove ? 1 : 0)
   })
 
-  test("names the feed in the toast as the sidebar did", async () => {
-    mocks.unsubscribe.mockResolvedValue([
-      { type: "feed", id: "feed-1", url: "https://sspai.com/feed", title: "少数派" },
-    ])
-
-    await act(async () => {
-      await deleteSubscription?.mutateAsync({ subscription })
-    })
-
-    const options = mocks.toastWarning.mock.calls.at(-1)?.[1] as {
-      description: React.ReactElement<{ title: string }>
-    }
-    expect(options.description.props.title).toBe("My SSPAI")
-  })
-
-  test("reports an undo the server rejects", async () => {
+  test("reports a failed unfollow", async () => {
     const error = new Error("Feed not found")
-    mocks.unsubscribe.mockResolvedValue([
-      { type: "feed", id: "feed-1", url: "https://sspai.com/feed", title: "少数派" },
-    ])
-    mocks.subscribe.mockRejectedValue(error)
-
+    mocks.unsubscribe.mockRejectedValueOnce(error)
     await act(async () => {
-      await deleteSubscription?.mutateAsync({ subscription })
+      await expect(deleteSubscription!.mutateAsync({ subscription })).rejects.toBe(error)
     })
-    await undoFromToast()
-
     expect(mocks.toastFetchError).toHaveBeenCalledWith(error)
   })
 })

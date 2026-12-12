@@ -423,6 +423,17 @@ describe("subscriptionSyncService", () => {
     expect(categoriesOf(FeedViewType.Articles)).toEqual([])
   })
 
+  test("undo restores the hidden subscription without losing server read history", async () => {
+    await seed([createSubscription("feed1", FeedViewType.Articles, "News")])
+    await subscriptionSyncService.unsubscribe("feed1", async () => {
+      expect(useSubscriptionStore.getState().data.feed1).toBeUndefined()
+      return false
+    })
+    expect(mocks.deleteSubscriptions).not.toHaveBeenCalled()
+    expect(useSubscriptionStore.getState().data.feed1?.category).toBe("News")
+    expect(await storedCategories()).toEqual({ feed1: "News" })
+  })
+
   test("unfollows the selected feeds in one request", async () => {
     await seed([
       createSubscription("feed1", FeedViewType.Articles, null),

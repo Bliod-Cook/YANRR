@@ -470,13 +470,20 @@ class SubscriptionSyncService {
     invalidateViews(subscription.view)
   }
 
-  async unsubscribe(id: string | undefined | null | (string | undefined | null)[]) {
+  async unsubscribe(
+    id: string | undefined | null | (string | undefined | null)[],
+    confirm?: (title?: string | null) => Promise<boolean>,
+  ) {
     const normalizedIds = (Array.isArray(id) ? id : [id]).filter((i) => typeof i === "string")
     const subscriptionList = normalizedIds.map((id) => get().data[id]).filter((i) => !!i)
     const feeds = normalizedIds.map((id) => getFeedById(id)).filter((i) => !!i)
     if (subscriptionList.length === 0) return feeds
 
     subscriptionActions.removeManyInSession(normalizedIds)
+    if (confirm && !(await confirm(feeds[0]?.title))) {
+      subscriptionActions.upsertManyInSession(subscriptionList)
+      return []
+    }
 
     const requested = subscriptionList.filter((i) => i.type === "feed" && !!i.feedId)
     let requestError: unknown
