@@ -365,42 +365,45 @@ async fn large_emails_fit_and_oversized_ones_get_413() {
     );
     assert_eq!(stored().await, 1);
 
-    let huge = || {
-        app.client
-            .post(format!("{}/api/inboxes/email", app.url))
-            .bearer_auth("mail-secret")
-            .header("content-type", "application/json")
-            .body(email("<huge@example.com>", 26 << 20))
-    };
-    assert_eq!(too_large(huge).await, (413, json!(4)));
+    let huge = email("<huge@example.com>", 26 << 20);
+    assert_eq!(
+        too_large(&app, "email", "mail-secret", huge).await,
+        (413, json!(4))
+    );
     assert_eq!(stored().await, 1);
 
     assert_error(mail("{".into()).await, 400, 4).await;
 
     // Other routes keep the default limit.
     let hook = json!({ "guid": "w-1", "publishedAt": "2026-10-01T08:00:00Z", "content": "x".repeat(3 << 20) });
-    let hook = || {
-        app.client
-            .post(format!("{}/api/inboxes/webhook", app.url))
-            .bearer_auth(&secret)
-            .json(&hook)
-    };
-    assert_eq!(too_large(hook).await.0, 413);
+    assert_eq!(
+        too_large(&app, "webhook", &secret, hook.to_string())
+            .await
+            .0,
+        413
+    );
     assert_eq!(stored().await, 1);
 }
 
-/// The status and `code` of the answer to a request with too large a body. The server answers before it has read
-/// the rest of the body and then drops the connection, which the client may see before the answer; the request
-/// is sent again until the answer is read.
-async fn too_large(request: impl Fn() -> reqwest::RequestBuilder) -> (u16, Value) {
-    for _ in 0..10 {
-        let Ok(response) = request().send().await else {
-            continue;
-        };
-        let status = response.status().as_u16();
-        if let Ok(body) = response.json::<Value>().await {
-            return (status, body["code"].clone());
-        }
-    }
-    panic!("the server never got its answer through");
+/// An early 413 can race an upload and reset the TCP connection before the client sees it.
+async fn too_large(app: &TestApp, route: &str, secret: &str, body: String) -> (u16, Value) {
+    use axum::{
+        body::{Body, to_bytes},
+        http::Request,
+    };
+    use tower::ServiceExt;
+    let request = Request::post(format!("/api/inboxes/{route}"))
+        .header("authorization", format!("Bearer {secret}"))
+        .header("content-type", "application/json")
+        .header("content-length", body.len())
+        .body(Body::from(body))
+        .unwrap();
+    let response = yanrr::router(app.state.clone())
+        .oneshot(request)
+        .await
+        .unwrap();
+    let status = response.status().as_u16();
+    let body = to_bytes(response.into_body(), 65536).await.unwrap();
+    let json: Value = serde_json::from_slice(&body).unwrap();
+    (status, json["code"].clone())
 }
