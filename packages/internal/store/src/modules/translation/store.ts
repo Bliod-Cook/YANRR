@@ -35,6 +35,15 @@ const get = useTranslationStore.getState
 const immerSet = createImmerSetter(useTranslationStore)
 
 class TranslationActions implements Hydratable {
+  invalidate(entryIds: string[]) {
+    const cached = entryIds.filter((id) => get().data[id])
+    if (!cached.length) return
+    immerSet((state) => {
+      for (const id of cached) delete state.data[id]
+    })
+    return TranslationService.deleteByEntryIds(cached)
+  }
+
   async hydrate() {
     const translations = await TranslationService.getTranslationToHydrate()
     translationActions.upsertManyInSession(translations)
@@ -142,6 +151,7 @@ class TranslationSyncService {
           fields: group.fields,
           mode: group.mode,
         }
+        const sources = new Map(group.ids.map((id) => [id, getEntry(id)]))
         const response = await api().ai.translationBatch(request)
 
         await readNdjsonStream<{
@@ -149,7 +159,15 @@ class TranslationSyncService {
           data: Partial<Record<keyof TranslationModel, string>>
         }>(response, async (json) => {
           const key = group.keyById[json.id]
-          if (!key) return
+          const source = sources.get(json.id)
+          const current = getEntry(json.id)
+          if (
+            !key ||
+            !source ||
+            !current ||
+            translationFields.some((field) => source[field] !== current[field])
+          )
+            return
 
           const translation: TranslationModel = {
             entryId: json.id,

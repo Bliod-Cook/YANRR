@@ -1,4 +1,4 @@
-import { lt } from "drizzle-orm"
+import { inArray, lt } from "drizzle-orm"
 
 import { db } from "../db"
 import { translationsTable } from "../schemas"
@@ -13,6 +13,10 @@ class TranslationServiceStatic implements Resetable {
     const expiredBefore = new Date(Date.now() - TRANSLATION_LIFETIME_MS).toISOString()
     await db.delete(translationsTable).where(lt(translationsTable.createdAt, expiredBefore))
     return db.query.translationsTable.findMany()
+  }
+
+  async deleteByEntryIds(ids: string[]) {
+    await db.delete(translationsTable).where(inArray(translationsTable.entryId, ids))
   }
 
   async reset() {

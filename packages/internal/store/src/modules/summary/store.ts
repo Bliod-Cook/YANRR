@@ -37,6 +37,15 @@ export const useSummaryStore = createZustandStore<SummaryState>("summary")(() =>
 const get = useSummaryStore.getState
 const immerSet = createImmerSetter(useSummaryStore)
 class SummaryActions implements Hydratable {
+  invalidate(entryIds: string[]) {
+    const cached = entryIds.filter((id) => get().data[id])
+    if (!cached.length) return
+    immerSet((state) => {
+      for (const id of cached) delete state.data[id]
+    })
+    return summaryService.deleteByEntryIds(cached)
+  }
+
   async hydrate() {
     const summaries = await summaryService.getSummariesToHydrate()
     this.upsertManyInSession(summaries)
@@ -106,7 +115,7 @@ class SummarySyncService {
       .then((summary) => {
         const generatedSummary = summary.data?.trim() ? summary.data : null
 
-        if (!generatedSummary) {
+        if (!generatedSummary || getEntry(entryId)?.[target] !== entry[target]) {
           immerSet((state) => {
             state.generatingStatus[statusID] = SummaryGeneratingStatus.Success
           })
@@ -148,7 +157,7 @@ class SummarySyncService {
     this.pendingPromises[statusID] = pendingPromise
     const summary = await pendingPromise
 
-    if (summary) {
+    if (summary && getEntry(entryId)?.[target] === entry[target]) {
       await summaryActions.upsertMany([
         {
           entryId,

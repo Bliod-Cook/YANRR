@@ -1,4 +1,4 @@
-import { notInArray } from "drizzle-orm"
+import { inArray, notInArray } from "drizzle-orm"
 
 import { db } from "../db"
 import { entriesTable, summariesTable } from "../schemas"
@@ -6,6 +6,10 @@ import type { SummarySchema } from "../schemas/types"
 import type { Resetable } from "./internal/base"
 
 class SummaryServiceStatic implements Resetable {
+  async deleteByEntryIds(ids: string[]) {
+    await db.delete(summariesTable).where(inArray(summariesTable.entryId, ids))
+  }
+
   async reset() {
     await db.delete(summariesTable)
   }

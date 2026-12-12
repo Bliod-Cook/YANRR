@@ -15,6 +15,9 @@ import { transactionQueue } from "../../sync/transaction-queue"
 import { collectionActions } from "../collection/store"
 import { clearAllFeedUnreadDirty, clearFeedUnreadDirty } from "../feed/hooks"
 import { feedActions } from "../feed/store"
+import { summaryActions } from "../summary/store"
+import { translationActions } from "../translation/store"
+import { translationFields } from "../translation/types"
 import type {
   FeedIdOrInboxHandle,
   InsertedBeforeTimeRangeFilter,
@@ -32,6 +35,18 @@ import { getEffectiveEntrySortOrder, getEntriesParams, isTimelineEntriesSource }
 type EntryId = string
 type FeedId = string
 type InboxId = string
+
+function hasNewText(id: string, update: Partial<EntryModel>) {
+  const entry = getEntry(id)
+  return (
+    !!entry &&
+    translationFields.some((field) => update[field] !== undefined && update[field] !== entry[field])
+  )
+}
+
+async function invalidateAI(ids: string[]) {
+  await Promise.all([summaryActions.invalidate(ids), translationActions.invalidate(ids)])
+}
 
 interface EntryState {
   data: Record<EntryId, EntryModel>
@@ -146,6 +161,8 @@ class EntryActions implements Hydratable {
   }
 
   async upsertMany(entries: EntryModel[]) {
+    const changed = entries.filter((entry) => hasNewText(entry.id, entry)).map((entry) => entry.id)
+    if (changed.length) await invalidateAI(changed)
     const tx = createTransaction()
     tx.store(() => {
       this.upsertManyInSession(entries)
@@ -193,6 +210,7 @@ class EntryActions implements Hydratable {
     readabilityContent?: string
     readabilityUpdatedAt?: Date
   }) {
+    if (hasNewText(entryId, { content, readabilityContent })) await invalidateAI([entryId])
     const tx = createTransaction()
     tx.store(() => {
       this.updateEntryContentInSession({
@@ -218,6 +236,10 @@ class EntryActions implements Hydratable {
 
   /** Store the contents of several entries in one store update. */
   async updateEntryContents(contents: { entryId: EntryId; content: string }[]) {
+    const changed = contents
+      .filter(({ entryId, content }) => content && hasNewText(entryId, { content }))
+      .map(({ entryId }) => entryId)
+    if (changed.length) await invalidateAI(changed)
     const tx = createTransaction()
     tx.store(() => {
       immerSet((draft) => {
