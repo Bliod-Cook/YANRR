@@ -49,7 +49,7 @@ class UserSyncService {
     // The answer also tells the transaction queue whose credentials it would send changes with.
     const sessionCheck = startSessionCheck()
     try {
-      const res = await this.fetchSession()
+      const res = await this.fetchSession(sessionCheck.isCurrent)
       sessionCheck.confirm(res?.user?.id ?? null)
       return res
     } finally {
@@ -57,10 +57,11 @@ class UserSyncService {
     }
   }
 
-  private async fetchSession() {
+  private async fetchSession(isCurrent: () => boolean) {
     // Through the auth client, so one request also lets the Expo plugin keep the refreshed cookie.
     // It resolves with the error instead of throwing; connection failures still throw.
     const { data, error } = await authClient().getSession()
+    if (!isCurrent()) return null
     // Only a 401 tells that the session is gone. Server errors and rate limits must not sign
     // the user out locally.
     if (error && error.status !== 401) {

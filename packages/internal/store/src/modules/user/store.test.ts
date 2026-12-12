@@ -24,7 +24,9 @@ const me = { id: "user1", name: "Me", email: "me@example.com" } as MeModel
 describe("userSyncService.whoami", () => {
   // A real auth client against a real HTTP server answering like the server's session endpoint
   let answer: { status: number; body: unknown } = { status: 200, body: null }
-  const server = createServer((_request, response) => {
+  let hold: Promise<void> | undefined
+  const server = createServer(async (_request, response) => {
+    await hold
     response.writeHead(answer.status, { "content-type": "application/json" })
     response.end(JSON.stringify(answer.body))
   })
@@ -41,6 +43,22 @@ describe("userSyncService.whoami", () => {
     useUserStore.setState({ whoami: me })
     answer = { status: 200, body: null }
     authClientContext.provide(createAppAuthClient({ apiURL: baseUrl }))
+  })
+
+  it("ignores a stale sign-out after changing credentials", async () => {
+    const { startSessionCheck, invalidateSessionUser } = await import("../../sync/account")
+    let release!: () => void
+    hold = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    const earlier = userSyncService.whoami()
+    invalidateSessionUser()
+    startSessionCheck().confirm("user2")
+    useUserStore.setState({ whoami: { ...me, id: "user2" } })
+    release()
+    await earlier
+    expect(useUserStore.getState().whoami?.id).toEqual("user2")
+    expect(UserService.removeCurrentUser).not.toHaveBeenCalled()
   })
 
   it.each([

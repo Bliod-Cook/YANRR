@@ -122,6 +122,7 @@ export const startSessionCheck = () => {
     settle()
   }
   return {
+    isCurrent: () => startedIn === credentialsGeneration,
     /** The endpoint answered: the credentials belong to this account, or to none. */
     confirm(userId: string | null) {
       if (startedIn === credentialsGeneration) confirmSessionUser(userId)
