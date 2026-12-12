@@ -434,20 +434,25 @@ describe("entrySyncServices.searchEntries", () => {
     }
     listEntriesMock.mockResolvedValue({ data: [feedItem, inboxItem] })
 
+    const { signal } = new AbortController()
     const results = await entrySyncServices.searchEntries({
       keyword: "rust",
+      signal,
       pageParam: { time: "2026-03-01T00:00:00.000Z", id: "entry-0" },
       scope: { view: FeedViewType.Articles, feedIdList: ["feed-1", "feed-2"] },
     })
 
-    expect(listEntriesMock).toHaveBeenCalledWith({
-      keyword: "rust",
-      limit: 20,
-      publishedAfter: "2026-03-01T00:00:00.000Z",
-      cursorId: "entry-0",
-      view: FeedViewType.Articles,
-      feedIdList: ["feed-1", "feed-2"],
-    })
+    expect(listEntriesMock).toHaveBeenCalledWith(
+      {
+        keyword: "rust",
+        limit: 20,
+        publishedAfter: "2026-03-01T00:00:00.000Z",
+        cursorId: "entry-0",
+        view: FeedViewType.Articles,
+        feedIdList: ["feed-1", "feed-2"],
+      },
+      { signal },
+    )
     expect(results.map(({ entry }) => [entry.id, entry.feedId, entry.inboxHandle])).toEqual([
       ["entry-1", "feed-1", null],
       ["entry-2", "news", "news"],

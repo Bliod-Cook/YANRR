@@ -159,9 +159,10 @@ export const SearchCmdK: React.FC = () => {
   const feeds = useMemo(() => (keyword ? matchFeeds(keyword, searchableFeeds()) : []), [keyword])
   const entries = useInfiniteQuery({
     queryKey: ["search", "entries", scopeKey(scope), keyword],
-    queryFn: ({ pageParam }) =>
+    queryFn: ({ pageParam, signal }) =>
       entrySyncServices.searchEntries({
         keyword,
+        signal,
         pageParam,
         scope: scope ? searchScopeParams(scope) : undefined,
       }),

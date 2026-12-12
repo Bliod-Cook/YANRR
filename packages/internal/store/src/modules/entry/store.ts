@@ -413,18 +413,23 @@ class EntrySyncServices {
     keyword,
     pageParam,
     scope,
+    signal,
   }: {
     keyword: string
     pageParam?: EntriesPageParam
     scope?: EntrySearchScope
+    signal?: AbortSignal
   }) {
-    const res = await api().entries.list({
-      keyword,
-      limit: SEARCH_PAGE_SIZE,
-      publishedAfter: pageParam?.time,
-      cursorId: pageParam?.id,
-      ...scope,
-    })
+    const res = await api().entries.list(
+      {
+        keyword,
+        limit: SEARCH_PAGE_SIZE,
+        publishedAfter: pageParam?.time,
+        cursorId: pageParam?.id,
+        ...scope,
+      },
+      { signal },
+    )
     return apiMorph.toEntryList(res.data).map((entry, index) => ({
       entry,
       highlight: res.data[index]?.highlight ?? { title: [entry.title ?? ""], snippet: null },
