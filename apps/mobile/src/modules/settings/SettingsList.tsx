@@ -1,3 +1,4 @@
+import { transactionQueue } from "@follow/store/sync/transaction-queue"
 import { useWhoami } from "@follow/store/user/hooks"
 import i18next from "i18next"
 import type { FC } from "react"
@@ -23,6 +24,7 @@ import { signOut } from "@/src/lib/auth"
 import { Dialog } from "@/src/lib/dialog"
 import { useNavigation } from "@/src/lib/navigation/hooks"
 import type { Navigation } from "@/src/lib/navigation/Navigation"
+import { settingSyncQueue } from "@/src/modules/settings/sync-queue"
 
 import { AboutScreen } from "./routes/About"
 import { AccountScreen } from "./routes/Account"
@@ -129,6 +131,7 @@ const ActionGroupNavigationLinks: GroupNavigationLink[] = [
     translationKey: "titles.sign_out",
     icon: ExitCuteFiIcon,
     onPress: () => {
+      const count = transactionQueue.getPendingCount() + settingSyncQueue.getPendingCount()
       Dialog.show({
         id: "settings-sign-out-dialog",
         title: i18next.t("profile.sign_out.confirm_title", { ns: "settings" }),
@@ -136,6 +139,8 @@ const ActionGroupNavigationLinks: GroupNavigationLink[] = [
           <View>
             <Text className="text-label">
               {i18next.t("profile.sign_out.confirm_message", { ns: "settings" })}
+              {count > 0 &&
+                `\n${i18next.t("general.rebuild_database.warning.pending", { ns: "settings", count })}`}
             </Text>
           </View>
         ),

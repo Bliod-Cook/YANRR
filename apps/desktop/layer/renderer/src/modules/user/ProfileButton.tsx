@@ -2,6 +2,7 @@ import { ActionButton } from "@follow/components/ui/button/index.js"
 import { RootPortal } from "@follow/components/ui/portal/index.js"
 import { EllipsisHorizontalTextWithTooltip } from "@follow/components/ui/typography/EllipsisWithTooltip.js"
 import { useMeasure } from "@follow/hooks"
+import { transactionQueue } from "@follow/store/sync/transaction-queue"
 import { useWhoami } from "@follow/store/user/hooks"
 import { cn } from "@follow/utils/utils"
 import type { FC } from "react"
@@ -17,7 +18,9 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "~/components/ui/dropdown-menu/dropdown-menu"
+import { useDialog } from "~/components/ui/modal/stacked/hooks"
 import { useFeature } from "~/hooks/biz/useFeature"
+import { settingSyncQueue } from "~/modules/settings/helper/sync-queue"
 import { useSettingModal } from "~/modules/settings/modal/use-setting-modal-hack"
 import { signOut, useSession } from "~/queries/auth"
 
@@ -34,6 +37,7 @@ export const ProfileButton: FC<ProfileButtonProps> = memo((props) => {
   const user = session?.user ?? whoami
   const settingModalPresent = useSettingModal()
   const { t } = useTranslation()
+  const { ask } = useDialog()
   const aiEnabled = useFeature("ai")
   const [dropdown, setDropdown] = useState(false)
 
@@ -129,7 +133,17 @@ export const ProfileButton: FC<ProfileButtonProps> = memo((props) => {
         <DropdownMenuItem
           className="pl-3"
           data-testid="profile-menu-logout"
-          onClick={signOut}
+          onClick={() => {
+            const count = transactionQueue.getPendingCount() + settingSyncQueue.getPendingCount()
+            if (!count) return signOut()
+            ask({
+              title: t("user_button.log_out"),
+              message: t("general.rebuild_database.warning.pending", { ns: "settings", count }),
+              variant: "danger",
+              confirmText: t("user_button.log_out"),
+              onConfirm: signOut,
+            })
+          }}
           icon={<i className="i-mgc-exit-cute-re" />}
         >
           {t("user_button.log_out")}

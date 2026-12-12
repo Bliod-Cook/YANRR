@@ -163,6 +163,13 @@ class SettingSyncQueue {
     this.notify()
   }
 
+  getPendingCount() {
+    return Object.values(this.state.pending).reduce(
+      (count, tab) => count + Object.keys(tab).length,
+      0,
+    )
+  }
+
   readonly getStatus = (): SettingSyncStatus => {
     if (isEmpty(this.state.pending)) return "synced"
     return this.failures > 0 ? "failed" : "pending"

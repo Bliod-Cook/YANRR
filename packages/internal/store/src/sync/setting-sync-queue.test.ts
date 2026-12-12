@@ -192,6 +192,15 @@ describe("setting sync queue", () => {
   })
 
   describe("taking the account's settings", () => {
+    it("counts changes at risk on sign-out once per setting", async () => {
+      change("general", "unreadOnly", true)
+      change("general", "unreadOnly", false)
+      change("general", "dimRead", true)
+      expect(queue.getPendingCount()).toBe(2)
+      await sent()
+      expect(queue.getPendingCount()).toBe(0)
+    })
+
     it("takes another device's change after a device-local setting changed here", async () => {
       server.patch(USER, "general", { unreadOnly: true })
 
