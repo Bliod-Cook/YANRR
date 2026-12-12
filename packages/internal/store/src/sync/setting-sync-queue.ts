@@ -110,6 +110,7 @@ class SettingSyncQueue {
    * recorded before it is older than what the device has.
    */
   private confirmed: Record<string, number> = {}
+  private deferred: Record<string, { id: number; settings: Settings }> = {}
   private timer: ReturnType<typeof setTimeout> | null = null
   private flushing = false
   /** A change was made, or a retry asked for, while a flush was under way. */
@@ -215,7 +216,7 @@ class SettingSyncQueue {
     if (action.id < (this.confirmed[tab] ?? 0)) return
 
     if (data.payload) {
-      this.take(tab, data.updatedAt, data.payload)
+      this.take(tab, data.updatedAt, data.payload, action.id)
     } else if (this.isNewer(tab, data.updatedAt)) {
       await this.syncLocal()
     }
@@ -246,19 +247,28 @@ class SettingSyncQueue {
    * Take a version of a tab from the server. A setting with a change of this device still
    * pending keeps its value here: that change goes to the server next and wins there.
    */
-  private take(tab: string, version: string, settings: Settings) {
+  private take(tab: string, version: string, settings: Settings, id?: number) {
     if (!this.isNewer(tab, version)) return
 
     const pending = this.state.pending[tab] ?? {}
-    const settled = pick(settings, (key) => !(key in pending))
+    if (id !== undefined && !isEmpty(pending)) {
+      this.deferred[tab] = { id, settings: pick(settings, (key) => key in pending) }
+    }
+    this.applySettings(
+      tab,
+      pick(settings, (key) => !(key in pending)),
+    )
+    this.state.versions[tab] = version
+    this.changed()
+  }
+
+  private applySettings(tab: string, settled: Settings) {
     for (const domain of this.domainsOf(tab)) {
       const taken = this.pickSynced(domain, settled)
       if (isEmpty(taken)) continue
       const next = { ...jotaiStore.get(domain.atom), ...(domain.normalize?.(taken) ?? taken) }
       jotaiStore.set(domain.atom, next as never)
     }
-    this.state.versions[tab] = version
-    this.changed()
   }
 
   private enqueue(key: string, payload: Settings) {
@@ -283,6 +293,7 @@ class SettingSyncQueue {
     if (this.state.userId === userId) return
     this.state = { userId, pending: {}, versions: {} }
     this.confirmed = {}
+    this.deferred = {}
   }
 
   private changed() {
@@ -364,7 +375,17 @@ class SettingSyncQueue {
     } else {
       state.pending[tab] = left
     }
-    if (lastSyncId !== undefined) this.confirmed[tab] = lastSyncId
+    if (lastSyncId !== undefined) {
+      this.confirmed[tab] = lastSyncId
+      const deferred = this.deferred[tab]
+      if (deferred && deferred.id > lastSyncId) {
+        this.applySettings(
+          tab,
+          pick(deferred.settings, (key) => !(key in left)),
+        )
+      }
+    }
+    delete this.deferred[tab]
     this.changed()
   }
 }

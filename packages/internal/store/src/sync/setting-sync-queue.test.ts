@@ -39,6 +39,7 @@ const createServer = () => {
     error: null as unknown,
     /** Requests wait for this before they reach the server. */
     hold: null as Promise<void> | null,
+    afterWrite: null as Promise<void> | null,
   }
 
   const tabsOf = (userId: string) => {
@@ -83,7 +84,9 @@ const createServer = () => {
       },
       update: async ({ tab, ...body }: Settings & { tab: string }) => {
         requests.push({ tab, body })
-        return patch(await reach(), tab, body)
+        const result = patch(await reach(), tab, body)
+        await connection.afterWrite
+        return result
       },
     },
   } as unknown as FollowAPI)
@@ -199,6 +202,23 @@ describe("setting sync queue", () => {
       expect(queue.getPendingCount()).toBe(2)
       await sent()
       expect(queue.getPendingCount()).toBe(0)
+    })
+
+    it("newer update may arrive before local ack", async () => {
+      let release!: () => void
+      server.connection.afterWrite = new Promise<void>((resolve) => {
+        release = resolve
+      })
+      change("general", "unreadOnly", true)
+      await sent()
+      expect(server.log).toHaveLength(1)
+      server.patch(USER, "general", { unreadOnly: false })
+      await pull()
+      release()
+      server.connection.afterWrite = null
+      await sent()
+
+      expect(settings("general").unreadOnly).toBe(false)
     })
 
     it("takes another device's change after a device-local setting changed here", async () => {
