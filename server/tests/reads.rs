@@ -265,3 +265,22 @@ async fn invalid_bounds_never_expand_a_bulk_read() {
         assert_eq!(res.status(), 400);
     }
 }
+
+#[tokio::test]
+async fn blocked_entries_cannot_acquire_unread_counts() {
+    let (app, fixtures) = (TestApp::spawn().await, Fixtures::spawn().await);
+    app.sign_up("alice@example.com").await;
+    let feed = subscribe(&app, &fixtures.url("/rss"), json!({})).await;
+    let id = entry_ids(&app, &feed).await.remove(0);
+    app.post("/api/reads/all", json!({})).await;
+    app.state
+        .db
+        .execute_unprepared(&format!(
+            "INSERT INTO blocked_entries (user_id, entry_id) VALUES ('{}', {id})",
+            app.user_id().await
+        ))
+        .await
+        .unwrap();
+    app.delete("/api/reads", json!({"entryId":id})).await;
+    assert_eq!(unread(&app, "").await["data"], json!({}));
+}

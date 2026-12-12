@@ -158,6 +158,7 @@ pub async fn mark_unread(
                 SELECT s.user_id, e.id, e.feed_id
                 FROM entries e JOIN subscriptions s ON s.feed_id = e.feed_id AND s.user_id = $1
                 WHERE e.id = {entry_id}
+                AND NOT EXISTS (SELECT 1 FROM blocked_entries b WHERE b.user_id = $1 AND b.entry_id = e.id)
                 FOR KEY SHARE OF s
                 ON CONFLICT DO NOTHING
                 RETURNING *"
