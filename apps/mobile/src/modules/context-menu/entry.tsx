@@ -59,9 +59,9 @@ export const useEntryReadMenuItem = (id: string) => {
 export const useEntryStarMenuItem = (id: string, view: FeedViewType) => {
   const { t } = useTranslation()
   const isLoggedIn = useIsLoggedIn()
-  const feedId = useEntry(id, (state) => state.feedId)
+  const canStar = useEntry(id, (state) => !!state.feedId && !state.inboxHandle)
   const isEntryStarred = useIsEntryStarred(id)
-  if (!isLoggedIn || !feedId) return null
+  if (!isLoggedIn || !canStar) return null
   return (
     <ContextMenu.Item
       key="Star"

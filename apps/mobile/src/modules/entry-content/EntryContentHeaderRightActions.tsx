@@ -75,6 +75,7 @@ const HeaderRightActionsImpl = ({
     (entry) =>
       entry && {
         feedId: entry.feedId,
+        inboxHandle: entry.inboxHandle,
         title: entry.title,
         settings: entry.settings,
       },
@@ -134,7 +135,8 @@ const HeaderRightActionsImpl = ({
   // Define action items for reuse
   const actionItems = [
     isLoggedIn &&
-      !!entry && {
+      !!entry?.feedId &&
+      !entry.inboxHandle && {
         key: "Star",
         title: isStarred ? t("operation.unstar") : t("operation.star"),
         icon: isStarred ? <StarCuteFiIcon /> : <StarCuteReIcon />,

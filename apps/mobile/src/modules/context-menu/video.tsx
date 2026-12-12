@@ -21,11 +21,10 @@ export const VideoContextMenu = ({ entryId, children }: VideoContextMenuProps) =
   const isLoggedIn = useIsLoggedIn()
   const entry = useEntry(entryId, (state) => ({
     read: state.read,
-    feedId: state.feedId,
+    canStar: !!state.feedId && !state.inboxHandle,
     title: state.title,
     url: state.url,
   }))
-  const feedId = entry?.feedId
 
   const isEntryStarred = useIsEntryStarred(entryId)
 
@@ -57,7 +56,7 @@ export const VideoContextMenu = ({ entryId, children }: VideoContextMenuProps) =
             />
           </ContextMenu.Item>
         )}
-        {isLoggedIn && feedId && (
+        {isLoggedIn && entry.canStar && (
           <ContextMenu.Item
             key="Star"
             onSelect={() => {
