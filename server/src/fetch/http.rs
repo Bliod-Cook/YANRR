@@ -130,11 +130,13 @@ async fn follow(
     for _ in 0..=MAX_REDIRECTS {
         // Lifts the client's 30 s, which would otherwise cut a slow body short.
         let mut request = client.get(url.clone()).timeout(limits.timeout);
-        if let Some(etag) = &validators.etag {
-            request = request.header(header::IF_NONE_MATCH, etag);
-        }
-        if let Some(last_modified) = &validators.last_modified {
-            request = request.header(header::IF_MODIFIED_SINCE, last_modified);
+        if permanent.is_none() {
+            if let Some(etag) = &validators.etag {
+                request = request.header(header::IF_NONE_MATCH, etag);
+            }
+            if let Some(last_modified) = &validators.last_modified {
+                request = request.header(header::IF_MODIFIED_SINCE, last_modified);
+            }
         }
         let mut response = request.send().await.map_err(describe)?;
         let status = response.status();

@@ -405,7 +405,12 @@ async fn parsed(url: &str, fetched: Fetched) -> Result<Update, FetchError> {
             false => err,
         })
         .map_err(FetchError::Parse)?;
-    let moved_to = (permanent && !url.starts_with("rsshub://")).then_some(source);
+    let moved_to = (permanent && !url.starts_with("rsshub://")).then_some(source.clone());
+    let validators = if moved_to.is_none() && source != url {
+        Validators::default()
+    } else {
+        validators
+    };
     Ok(Update {
         feed,
         validators,

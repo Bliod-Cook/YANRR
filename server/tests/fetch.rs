@@ -755,3 +755,23 @@ async fn manual_refresh_endpoint() {
     assert_eq!(res.status(), 404);
     assert_eq!(res.json::<Value>().await.unwrap()["code"], 2001);
 }
+
+#[tokio::test]
+async fn a_redirect_target_does_not_inherit_the_previous_etag() {
+    let (app, fixtures) = (TestApp::spawn().await, Fixtures::spawn().await);
+    fixtures.set("/live", Reply::Body(SINGLE_ITEM_RSS.into()));
+    let feed = fetch::add_feed(&app.state, &fixtures.url("/live"))
+        .await
+        .unwrap();
+    app.state
+        .db
+        .execute_unprepared(&format!(
+            "UPDATE feeds SET etag_header='\"v1\"' WHERE id={}",
+            feed.id
+        ))
+        .await
+        .unwrap();
+    fixtures.set("/live", Reply::MovedTo("/etag"));
+    fetch::refresh_feed(&app.state, feed.id).await.unwrap();
+    assert_eq!(fixtures.not_modified_count(), 0);
+}
