@@ -25,7 +25,7 @@ test.describe("web core flows", () => {
     const env = resolveDesktopE2EEnv()
     const account = createTestAccount("web-core")
     let activePage = page
-    let loginContext: Awaited<ReturnType<typeof browser.newContext>> | null = null
+    const loginContext = await browser.newContext()
 
     try {
       await openWebApp(activePage, env)
@@ -42,7 +42,6 @@ test.describe("web core flows", () => {
       await test.step("logs out and logs back in", async () => {
         await logoutFromProfileMenu(activePage)
 
-        loginContext = await browser.newContext()
         activePage = await loginContext.newPage()
         await openWebApp(activePage, env)
         await loginWithCredential(activePage, account)
@@ -63,7 +62,7 @@ test.describe("web core flows", () => {
         await dismissFeedForm(activePage)
       })
     } finally {
-      await loginContext?.close().catch(() => {})
+      await loginContext.close().catch(() => {})
     }
   })
 })
