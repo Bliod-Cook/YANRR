@@ -3,12 +3,10 @@ import { expect, test } from "@playwright/test"
 
 import { createTestAccount } from "../../support/account"
 import {
-  getActionLanguageLabel,
   loginWithCredential,
   openSettings,
   openWebApp,
   registerWithCredential,
-  setActionLanguage,
 } from "../../support/app"
 import { resolveDesktopE2EEnv } from "../../support/env"
 
@@ -24,10 +22,10 @@ const closeContextSafely = async (context: BrowserContext) => {
   }
 }
 
-const reloadAndOpenSettingsWithRemoteActionLanguage = async (
+const reloadWithUnreadOnly = async (
   page: Awaited<ReturnType<BrowserContext["newPage"]>>,
   apiURL: string,
-  language: string,
+  enabled: boolean,
 ) => {
   await expect
     .poll(
@@ -42,13 +40,13 @@ const reloadAndOpenSettingsWithRemoteActionLanguage = async (
           }
 
           const payload = (await response.json().catch(() => null)) as {
-            settings?: { general?: { actionLanguage?: string } }
+            settings?: { general?: { unreadOnly?: boolean } }
           } | null
-          return payload?.settings?.general?.actionLanguage ?? null
+          return payload?.settings?.general?.unreadOnly ?? null
         }, apiURL),
       { timeout: 120_000 },
     )
-    .toBe(language)
+    .toBe(enabled)
 
   await page.reload({ waitUntil: "domcontentloaded" })
   await openSettings(page)
@@ -75,26 +73,21 @@ test.describe("web multi-session sync", () => {
 
       await openSettings(pageA)
 
+      const unreadA = pageA.getByRole("switch", { name: "Show Unread Only" })
+      const unreadB = pageB.getByRole("switch", { name: "Show Unread Only" })
       await test.step("session A change syncs to session B", async () => {
-        await setActionLanguage(pageA, "日本語")
-        await expect
-          .poll(async () => getActionLanguageLabel(pageA), { timeout: 15_000 })
-          .toContain("日本語")
-        await reloadAndOpenSettingsWithRemoteActionLanguage(pageB, env.apiURL, "ja")
-        await expect
-          .poll(async () => getActionLanguageLabel(pageB), { timeout: 15_000 })
-          .toContain("日本語")
+        await expect(unreadA).not.toBeChecked()
+        await unreadA.click()
+        await expect(unreadA).toBeChecked()
+        await reloadWithUnreadOnly(pageB, env.apiURL, true)
+        await expect(unreadB).toBeChecked()
       })
 
       await test.step("session B change syncs back to session A", async () => {
-        await setActionLanguage(pageB, "English")
-        await expect
-          .poll(async () => getActionLanguageLabel(pageB), { timeout: 15_000 })
-          .toContain("English")
-        await reloadAndOpenSettingsWithRemoteActionLanguage(pageA, env.apiURL, "en")
-        await expect
-          .poll(async () => getActionLanguageLabel(pageA), { timeout: 15_000 })
-          .toContain("English")
+        await unreadB.click()
+        await expect(unreadB).not.toBeChecked()
+        await reloadWithUnreadOnly(pageA, env.apiURL, false)
+        await expect(unreadA).not.toBeChecked()
       })
     } finally {
       await closeContextSafely(contextA)

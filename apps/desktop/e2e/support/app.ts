@@ -582,33 +582,6 @@ export const closeSettings = async (page: Page) => {
     .toBe(false)
 }
 
-// The interface language stays on the device; the action language syncs to the account.
-export const setActionLanguage = async (page: Page, label: string) => {
-  const languageValue = label.includes("日本語") ? "ja" : label.includes("English") ? "en" : null
-  const syncResponse = languageValue
-    ? page.waitForResponse(
-        (response) =>
-          response.request().method() === "PATCH" &&
-          response.url().includes("/settings/general") &&
-          response.status() < 400 &&
-          (response.request().postData() ?? "").includes(`"actionLanguage":"${languageValue}"`),
-        { timeout: 120_000 },
-      )
-    : null
-
-  await page.getByTestId("settings-action-language-select").click()
-  await page.getByRole("option", { name: label }).click()
-
-  await syncResponse
-  await expect(page.getByTestId("settings-action-language-select")).toContainText(label, {
-    timeout: 30_000,
-  })
-}
-
-export const getActionLanguageLabel = async (page: Page) => {
-  return visibleByTestId(page, "settings-action-language-select").textContent()
-}
-
 export const openOnboardingFeedForm = async (
   page: Page,
   env?: DesktopE2EEnv,
