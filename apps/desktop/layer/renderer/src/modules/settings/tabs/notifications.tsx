@@ -37,7 +37,7 @@ export const SettingNotifications = () => {
 
 const NotificationChannels = () => {
   const t = useI18n()
-  const { isLoading, data } = useMessaging()
+  const { isLoading, data, refetch } = useMessaging()
   const { dismiss } = useCurrentModal()
 
   const token = useAppMessagingToken()
@@ -137,15 +137,18 @@ const NotificationChannels = () => {
                             variant="ghost"
                             size="sm"
                             buttonClassName="size-8 p-0"
+                            aria-label={t.settings("notifications.test")}
+                            disabled={testMessaging.isPending}
                             onClick={() =>
-                              testMessaging.mutate(
-                                { channel: row.channel },
-                                {
-                                  onSuccess: () => {
-                                    toast.success(t.settings("notifications.test_success"))
-                                  },
+                              testMessaging.mutate(row.token, {
+                                onError: () => {
+                                  void refetch()
+                                  toast.error(t.settings("notifications.test_failed"))
                                 },
-                              )
+                                onSuccess: () => {
+                                  toast.success(t.settings("notifications.test_success"))
+                                },
+                              })
                             }
                           >
                             <i className="i-mgc-finger-press-cute-re text-base" />

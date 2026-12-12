@@ -12,6 +12,6 @@ export const useMessaging = () => useAuthQuery(messaging.list())
 
 export const useTestMessaging = () =>
   useMutation({
-    mutationFn: ({ channel }: { channel: string }) =>
-      followClient.api.messaging.testNotification({ channel }),
+    mutationFn: (token: string) =>
+      followClient.request("/messaging/test", { method: "POST", body: { token } }),
   })

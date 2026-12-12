@@ -569,6 +569,7 @@
   "notifications.info": "Yanrr offers robust and versatile notification features through <ActionsLink>Actions</ActionsLink>. You can customize notification for specific feeds, views, or keywords. Below are your registered notification channels.",
   "notifications.not_configured": "Push notifications are not set up on this server.",
   "notifications.test": "Test Notification",
+  "notifications.test_failed": "Couldn’t send a test notification to this device.",
   "notifications.test_success": "Test notification sent successfully.",
   "profile.avatar.label": "Avatar",
   "profile.change_password.label": "Change Password",

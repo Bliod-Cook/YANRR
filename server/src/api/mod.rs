@@ -92,7 +92,10 @@ pub fn router(auth: Arc<Auth>) -> Router<AppState> {
                 .post(messaging::create)
                 .delete(messaging::delete),
         )
-        .route("/messaging/test", get(messaging::test))
+        .route(
+            "/messaging/test",
+            get(messaging::test).post(messaging::test_device),
+        )
         .route(
             "/mcp/tokens",
             get(mcp::tokens::list)

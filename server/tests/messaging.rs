@@ -162,9 +162,9 @@ async fn push_reaches_every_device_and_forgets_unregistered_ones() {
         app.post("/api/messaging", body).await;
     }
 
-    // A device FCM no longer knows is forgotten, which is no failure.
+    // An expired registration is removed, but no device received the test.
     let tested = app.get("/api/messaging/test?channel=macos").await;
-    assert_eq!(json(tested).await, json!({ "code": 0 }));
+    assert_error(tested, 404, 6).await;
     let kept: Vec<_> = json(app.get("/api/messaging").await).await["data"]
         .as_array()
         .unwrap()
@@ -191,4 +191,18 @@ async fn push_reaches_every_device_and_forgets_unregistered_ones() {
     assert_eq!(tried, ["denied-token", "gone-token", "phone-token"]);
     // The access token is kept for the next notification.
     assert_eq!(fixtures.requests("/token").len(), 1);
+
+    let tablet = json!({"channel":"ios", "token":"tablet-token"});
+    app.post("/api/messaging", tablet.clone()).await;
+    let single = app.post("/api/messaging/test", tablet).await;
+    assert_eq!(single.status(), 200);
+    let sent = fixtures.requests(FCM_SEND_PATH);
+    assert_eq!(sent.len(), 4);
+    let message: Value = serde_json::from_str(&sent[3].body).unwrap();
+    assert_eq!(message["message"]["token"], "tablet-token");
+    let missing = app
+        .post("/api/messaging/test", json!({"token":"not-registered"}))
+        .await;
+    assert_error(missing, 404, 6).await;
+    assert_eq!(fixtures.requests(FCM_SEND_PATH).len(), 4);
 }

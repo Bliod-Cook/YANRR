@@ -569,6 +569,7 @@
   "notifications.info": "Yanrr 通过<ActionsLink>自动化</ActionsLink>提供强大且灵活的通知功能。你可以为特定的订阅源、视图或关键字自定义通知。以下是已注册的通知渠道。",
   "notifications.not_configured": "此服务器未配置推送通知。",
   "notifications.test": "测试通知",
+  "notifications.test_failed": "无法向此设备发送测试通知。",
   "notifications.test_success": "测试通知发送成功。",
   "profile.avatar.label": "头像",
   "profile.change_password.label": "更改密码",

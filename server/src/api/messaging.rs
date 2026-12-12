@@ -123,11 +123,34 @@ pub struct TestQuery {
 }
 
 /// `GET /messaging/test`: a notification to each of the user's devices, or to those on `channel`. Devices FCM no
-/// longer knows are forgotten; it fails when it failed on any other.
+/// longer knows are forgotten. Requires a successful delivery and no other failures.
 pub async fn test(
     State(state): State<AppState>,
     user: AuthUser,
     ApiQuery(query): ApiQuery<TestQuery>,
+) -> ApiResult<Json<Value>> {
+    send_test(state, user, query.channel, None).await
+}
+
+#[derive(Deserialize)]
+pub struct TestDevice {
+    token: String,
+}
+
+/// Keep the device token in a JSON body, out of URLs and access logs.
+pub async fn test_device(
+    State(state): State<AppState>,
+    user: AuthUser,
+    ApiJson(device): ApiJson<TestDevice>,
+) -> ApiResult<Json<Value>> {
+    send_test(state, user, None, Some(device.token)).await
+}
+
+async fn send_test(
+    state: AppState,
+    user: AuthUser,
+    channel: Option<String>,
+    token: Option<String>,
 ) -> ApiResult<Json<Value>> {
     let fcm = state.push.as_ref().ok_or_else(|| {
         ApiError::new(
@@ -137,7 +160,10 @@ pub async fn test(
     })?;
     let mut select = messaging_token::Entity::find()
         .filter(messaging_token::Column::UserId.eq(user.id.as_str()));
-    if let Some(channel) = query.channel {
+    if let Some(token) = token {
+        select = select.filter(messaging_token::Column::Token.eq(token));
+    }
+    if let Some(channel) = channel {
         select = select.filter(messaging_token::Column::Channel.eq(channel));
     }
     let tokens: Vec<_> = select
@@ -146,6 +172,15 @@ pub async fn test(
         .into_iter()
         .map(|row| row.token)
         .collect();
+    let no_device = || {
+        ApiError::new(
+            ExceptionCode::NotFound,
+            "No registered device received the notification",
+        )
+    };
+    if tokens.is_empty() {
+        return Err(no_device());
+    }
     let notification = Notification {
         title: "Yanrr".into(),
         description: "Test notification".into(),
@@ -170,6 +205,9 @@ pub async fn test(
         tracing::warn!("test push failed: {}", sent.failures.join("; "));
         let message = format!("Push failed on {} device(s)", sent.failures.len());
         return Err(ApiError::new(ExceptionCode::InternalError, message));
+    }
+    if sent.delivered == 0 {
+        return Err(no_device());
     }
     Ok(done())
 }

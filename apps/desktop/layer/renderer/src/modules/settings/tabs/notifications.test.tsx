@@ -16,9 +16,13 @@ vi.mock("@follow/shared/env.desktop", () => ({
 vi.mock("~/components/ui/modal/stacked/hooks", () => ({
   useCurrentModal: () => ({ dismiss: vi.fn() }),
 }))
+const messaging = vi.hoisted(() => ({
+  devices: [] as { channel: string; token: string }[],
+  mutate: vi.fn(),
+}))
 vi.mock("~/queries/messaging", () => ({
-  useMessaging: () => ({ isLoading: false, data: { data: [] } }),
-  useTestMessaging: () => ({ mutate: vi.fn() }),
+  useMessaging: () => ({ isLoading: false, data: { data: messaging.devices } }),
+  useTestMessaging: () => ({ mutate: messaging.mutate }),
 }))
 vi.mock("~/hooks/common", () => ({
   useI18n: () => ({
@@ -35,9 +39,12 @@ describe("SettingNotifications", () => {
     ).IS_REACT_ACT_ENVIRONMENT = true
   })
 
-  afterEach(() => setServerConfigs(null))
+  afterEach(() => {
+    messaging.devices = []
+    setServerConfigs(null)
+  })
 
-  const render = async (push: boolean) => {
+  const render = async (push: boolean, inspect?: (host: HTMLElement) => void) => {
     setServerConfigs({ ai: false, push, registration: false })
     const host = document.createElement("div")
     const root = createRoot(host)
@@ -50,10 +57,26 @@ describe("SettingNotifications", () => {
         </QueryClientProvider>,
       ),
     )
+    inspect?.(host)
     const text = host.textContent
     await act(async () => root.unmount())
     return text
   }
+
+  test("tests just the selected device when two share a channel", async () => {
+    messaging.devices = [
+      { channel: "web", token: "first-browser" },
+      { channel: "web", token: "second-browser" },
+    ]
+    await render(true, (host) => {
+      const buttons = host.querySelectorAll<HTMLButtonElement>(
+        'button[aria-label="Test Notification"]',
+      )
+      expect(buttons).toHaveLength(2)
+      buttons[1]!.click()
+    })
+    expect(messaging.mutate).toHaveBeenCalledWith("second-browser", expect.anything())
+  })
 
   test("lists the channels on a server with push, and says it has none otherwise", async () => {
     expect(await render(true)).toContain(settingsEn["notifications.channel"])
