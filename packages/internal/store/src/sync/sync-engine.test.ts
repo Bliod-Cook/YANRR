@@ -271,6 +271,28 @@ describe("syncEngine", () => {
     expect(useEntryStore.getState().data.entry1?.read).toBe(false)
   })
 
+  it("reset a formerly bootstrapped model and retry a failed bootstrap", async () => {
+    await seedCursor(5)
+    await SyncMetaService.set("bootstrapped:widget", "1")
+    const bootstrap = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockResolvedValue(undefined)
+    const unregister = registerSyncModel("widget", { bootstrap, apply: vi.fn() })
+    try {
+      deltaMock
+        .mockResolvedValueOnce(deltaResponse([], { reset: true, lastSyncId: 99 }))
+        .mockResolvedValue(deltaResponse([], { lastSyncId: 99 }))
+      stateMock.mockResolvedValue({ code: 0, data: { lastSyncId: 99 } })
+      await syncEngine.pull("interval")
+      await syncEngine.pull("interval")
+
+      expect(bootstrap).toHaveBeenCalledTimes(2)
+    } finally {
+      unregister()
+    }
+  })
+
   it("bootstraps on the first pull and stores the server's sync id", async () => {
     stateMock.mockResolvedValue({ code: 0, data: { lastSyncId: 42 } })
     readsGetMock.mockResolvedValue({ code: 0, data: { "feed-1": 3 }, lastSyncId: 42 })

@@ -350,6 +350,7 @@ class SyncEngine {
       Array.from(getSyncModelHandlers(), async ([model, handler]) => {
         if (!handler.bootstrap) return
         const key = modelBootstrappedKey(model)
+        if (force) await SyncMetaService.delete(key)
         try {
           if (!force && (await SyncMetaService.get(key)) !== null) return
           await handler.bootstrap()
