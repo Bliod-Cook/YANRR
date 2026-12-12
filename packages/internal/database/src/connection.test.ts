@@ -16,6 +16,12 @@ const storedIds = (connection: Connection) =>
   connection.db.values(sql`SELECT id FROM t ORDER BY id`)
 
 describe("createConnection", () => {
+  it("allows a reset to close the database more than once", async () => {
+    const connection = openTestDB()
+    await Promise.all([connection.close(), connection.close()])
+    await connection.close()
+  })
+
   it("rejects a statement that fails", async () => {
     const connection = openTestDB()
     await createTable(connection)

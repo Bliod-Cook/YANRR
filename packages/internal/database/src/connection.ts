@@ -26,6 +26,7 @@ const BUSY_RETRY_DELAY_MS = 100
 /** Runs the statements one at a time, and those of a transaction with no others in between */
 export function createConnection({ execute, isBusy = () => false, close }: Driver): Connection {
   const lock = new ResourceLock()
+  let closing: Promise<void> | undefined
 
   const executeRetryingWhileBusy = async (sql: string, params: unknown[]) => {
     for (let retries = 0; ; retries++) {
@@ -67,9 +68,17 @@ export function createConnection({ execute, isBusy = () => false, close }: Drive
         release()
       }
     },
-    close: async () => {
-      await lock.acquire()
-      await close()
+    close: () => {
+      closing ??= lock.acquire().then(async (release) => {
+        try {
+          await close()
+        } catch (error) {
+          closing = undefined
+          release()
+          throw error
+        }
+      })
+      return closing
     },
   }
 }
