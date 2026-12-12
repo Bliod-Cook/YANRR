@@ -1,7 +1,7 @@
 mod json;
 mod xml;
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use chrono::{DateTime, TimeDelta, Utc};
 use reqwest::Url;
@@ -249,8 +249,22 @@ impl Draft {
             let page = url.as_deref().and_then(|url| Url::parse(url).ok());
             media.extend(html::media(content, page.as_ref().or(base)));
         }
-        let mut seen = HashSet::new();
-        media.retain(|item| seen.insert(item.url.clone()));
+        let mut positions = HashMap::<String, usize>::new();
+        let mut unique: Vec<Media> = Vec::with_capacity(media.len());
+        for item in media {
+            if let Some(&index) = positions.get(&item.url) {
+                let first = &mut unique[index];
+                first.width = first.width.or(item.width);
+                first.height = first.height.or(item.height);
+                if first.preview_image_url.is_none() {
+                    first.preview_image_url = item.preview_image_url;
+                }
+            } else {
+                positions.insert(item.url.clone(), unique.len());
+                unique.push(item);
+            }
+        }
+        let media = unique;
         let attachments = self
             .attachments
             .into_iter()
@@ -346,6 +360,18 @@ mod tests {
         assert_eq!(
             posts[0].content.as_deref(),
             Some("&lt;b&gt;A &amp; B&lt;/b&gt;<br>next")
+        );
+    }
+
+    #[test]
+    fn duplicate_photos_keep_dimensions_from_the_body() {
+        let json = br#"{"version":"https://jsonfeed.org/version/1","items":[
+            {"id":"one","image":"https://example.com/a.jpg","content_html":"<img src='https://example.com/a.jpg' width='640' height='480'>"}
+        ]}"#;
+        let posts = entries(json, "https://example.com/feed");
+        assert_eq!(
+            posts[0].media,
+            vec![photo("https://example.com/a.jpg", Some(640), Some(480))]
         );
     }
 
