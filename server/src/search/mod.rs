@@ -26,7 +26,7 @@ pub use self::{index::Within, text::Highlight};
 use crate::AppState;
 
 /// The index format; an index of another one is built anew from the database.
-const VERSION: &str = "v2";
+const VERSION: &str = "v3";
 /// Queued entries indexed at a time.
 const QUEUE_BATCH: usize = 500;
 /// How long the indexer waits for news before looking at the queue anyway, e.g. after a crash.

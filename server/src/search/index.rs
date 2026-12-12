@@ -7,8 +7,8 @@ use tantivy::{
     collector::TopDocs,
     columnar::ColumnValues,
     query::{
-        BooleanQuery, ConstScoreQuery, EmptyQuery, Occur, Query, RangeQuery, TermQuery,
-        TermSetQuery,
+        BooleanQuery, ConstScoreQuery, EmptyQuery, Occur, PhraseQuery, Query, RangeQuery,
+        TermQuery, TermSetQuery,
     },
     schema::{Field, IndexRecordOption, NumericOptions, Schema, TextFieldIndexing, TextOptions},
 };
@@ -66,6 +66,34 @@ impl Terms {
         target.add_text(self.word, joined(document.words.iter().cloned()));
     }
 
+    /// Positions are needed only for title ranking. Separate CJK runs with a non-CJK
+    /// token so a phrase cannot cross punctuation or an intervening word.
+    fn add_title(&self, target: &mut TantivyDocument, document: &Document) {
+        let mut chars = String::new();
+        for run in &document.runs {
+            for ch in run.chars() {
+                chars.push(ch);
+                chars.push(' ');
+            }
+            chars.push_str("| ");
+        }
+        target.add_text(self.cjk, chars);
+        target.add_text(self.word, joined(document.words.iter().cloned()));
+    }
+
+    fn title_query(&self, token: &Token) -> Box<dyn Query> {
+        if let Token::Cjk(run) = token
+            && run.chars().nth(1).is_some()
+        {
+            let terms = run
+                .chars()
+                .map(|c| Term::from_field_text(self.cjk, &c.to_string()))
+                .collect();
+            return Box::new(PhraseQuery::new(terms));
+        }
+        self.query(token).0
+    }
+
     /// The texts that may have `token`, and whether one must still be checked: the index can't tell where terms
     /// are.
     fn query(&self, token: &Token) -> (Box<dyn Query>, bool) {
@@ -101,10 +129,14 @@ pub fn schema() -> Schema {
     let mut builder = Schema::builder();
     builder.add_u64_field("id", NumericOptions::default().set_indexed().set_fast());
     builder.add_i64_field("published", NumericOptions::default().set_fast());
-    builder.add_text_field("source", terms("raw"));
-    for name in ["cjk", "word", "title_cjk", "title_word"] {
-        builder.add_text_field(name, terms("whitespace"));
+    builder.add_text_field("source", terms("raw", IndexRecordOption::Basic));
+    for name in ["cjk", "word", "title_word"] {
+        builder.add_text_field(name, terms("whitespace", IndexRecordOption::Basic));
     }
+    builder.add_text_field(
+        "title_cjk",
+        terms("whitespace", IndexRecordOption::WithFreqsAndPositions),
+    );
     builder.build()
 }
 
@@ -114,11 +146,10 @@ fn field(schema: &Schema, name: &str) -> Field {
         .expect("the search schema has the field")
 }
 
-/// A field of terms that are only looked up: no positions, frequencies or norms, nothing stored.
-fn terms(tokenizer: &str) -> TextOptions {
+fn terms(tokenizer: &str, option: IndexRecordOption) -> TextOptions {
     let indexing = TextFieldIndexing::default()
         .set_tokenizer(tokenizer)
-        .set_index_option(IndexRecordOption::Basic)
+        .set_index_option(option)
         .set_fieldnorms(false);
     TextOptions::default().set_indexing_options(indexing)
 }
@@ -142,7 +173,7 @@ impl Fields {
         document.add_i64(self.published, entry.published);
         document.add_text(self.source, &entry.source);
         self.text.add(&mut document, &entry.document);
-        self.title.add(&mut document, &entry.title);
+        self.title.add_title(&mut document, &entry.title);
         writer.add_document(document)?;
         Ok(())
     }
@@ -215,7 +246,7 @@ impl Plan {
             within,
             title: tokens
                 .iter()
-                .map(|token| fields.title.query(token).0)
+                .map(|token| fields.title.title_query(token))
                 .collect(),
             id: fields.id,
             verify,
@@ -485,6 +516,21 @@ mod tests {
         assert_eq!(ids(&first), [4, 3]);
         let (rest, _) = fixture.top("rust", &["f1", "ihome"], Some(first[1]), 10);
         assert_eq!(ids(&rest), [2, 1]);
+    }
+
+    #[test]
+    fn title_score_and_cursor_require_an_unbroken_cjk_term() {
+        let fixture = Fixture::new(&[
+            titled(1, 200, "人工智，工智能", "人工智能"),
+            titled(2, 100, "人工智能", ""),
+            titled(3, 300, "人工，智能", "人工智能"),
+        ]);
+        let (first, _) = fixture.top("人工智能", &["f1"], None, 1);
+        assert_eq!(ids(&first), [2]);
+        let after = fixture.key("人工智能", 2).unwrap();
+        let (rest, _) = fixture.top("人工智能", &["f1"], Some(after), 3);
+        assert_eq!(ids(&rest), [3, 1]);
+        assert_eq!(fixture.key("人工智能", 1).unwrap().title, 0);
     }
 
     #[test]
