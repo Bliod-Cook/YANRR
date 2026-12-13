@@ -195,7 +195,6 @@
   "entry_content.toc.back_to_top": "回到頂端",
   "entry_content.transcript.empty": "沒有可用的逐字稿",
   "entry_content.transcript.jump_to_time": "跳至此時間點",
-  "entry_content.transcript.parse_error": "解析逐字稿時發生錯誤：{{message}}",
   "entry_content.transcript.tab_content": "內容",
   "entry_content.transcript.tab_transcript": "逐字稿",
   "entry_list.already_at_first_entry": "已經是第一個條目了",

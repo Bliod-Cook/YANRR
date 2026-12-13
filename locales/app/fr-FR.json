@@ -195,7 +195,6 @@
   "entry_content.toc.back_to_top": "Retour en haut",
   "entry_content.transcript.empty": "Aucune transcription disponible",
   "entry_content.transcript.jump_to_time": "Aller à ce moment",
-  "entry_content.transcript.parse_error": "Erreur lors de l'analyse de la transcription : {{message}}",
   "entry_content.transcript.tab_content": "Contenu",
   "entry_content.transcript.tab_transcript": "Transcription",
   "entry_list.already_at_first_entry": "Vous êtes déjà à la première entrée",
