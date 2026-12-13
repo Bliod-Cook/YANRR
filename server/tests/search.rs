@@ -430,6 +430,29 @@ async fn entries_with_the_terms_in_their_title_come_first_across_pages() {
 }
 
 #[tokio::test]
+async fn a_title_hit_is_checked_against_the_current_text() {
+    let (app, fixtures) = (TestApp::spawn().await, Fixtures::spawn().await);
+    app.sign_up("alice@example.com").await;
+    fixtures.set("/feed", feed(vec![item("a", "人工智能", "")]));
+    subscribe(&app, &fixtures.url("/feed"), json!({})).await;
+    search::index_pending(&app.state).await.unwrap();
+
+    let query = json!({ "keyword": "人工智能" });
+    let hits = search(&app, query.clone()).await;
+    assert_eq!(hits[0]["highlight"]["title"], json!(["", "人工智能", ""]));
+    app.state
+        .db
+        .execute_unprepared("UPDATE entries SET title = 'Notes', content = '<p>谈人工智能</p>'")
+        .await
+        .unwrap();
+    let hits = search(&app, query).await;
+    assert_eq!(
+        hits[0]["highlight"],
+        json!({"title":["Notes"],"snippet":["谈","人工智能",""]})
+    );
+}
+
+#[tokio::test]
 async fn a_new_index_is_built_from_the_stored_entries() {
     let (app, fixtures) = (TestApp::spawn().await, Fixtures::spawn().await);
     app.sign_up("alice@example.com").await;

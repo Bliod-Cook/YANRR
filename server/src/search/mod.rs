@@ -21,7 +21,7 @@ use sea_orm::{
 use tantivy::{Index, IndexReader, IndexWriter, ReloadPolicy, indexer::IndexWriterOptions};
 use tokio::sync::Notify;
 
-use self::index::{Entry, Fields, Plan};
+use self::index::{Entry, Fields, Key, Plan};
 pub use self::{index::Within, text::Highlight};
 use crate::AppState;
 
@@ -169,7 +169,11 @@ pub async fn find(
         cursor = Some(*last);
         let ids: Vec<i64> = keys.iter().map(|key| key.id as i64).collect();
         let readable = scope.readable(db, user_id, &ids).await?;
-        candidates.extend(ids.into_iter().filter(|id| readable.contains(id)));
+        candidates.extend(
+            keys.iter()
+                .copied()
+                .filter(|key| readable.contains(&(key.id as i64))),
+        );
         if plan.verify {
             // Verify in page-sized batches and keep the highlights of confirmed hits.
             let mut rest = candidates.as_slice();
@@ -194,10 +198,23 @@ pub async fn find(
 }
 
 /// The texts of the entries `ids`, those still there.
-async fn texts(db: &impl ConnectionTrait, ids: &[i64]) -> Result<Vec<Row>, DbErr> {
+async fn texts(
+    db: &impl ConnectionTrait,
+    ids: &[i64],
+    titles_only: bool,
+) -> Result<Vec<Row>, DbErr> {
+    let fields = if titles_only {
+        "title, NULL AS description, NULL AS content"
+    } else {
+        "title, description, content"
+    };
     let statement = Statement::from_sql_and_values(
         DbBackend::Postgres,
-        rows("id = ANY($1)"),
+        format!(
+            "SELECT id, 'f' || feed_id AS source, {fields}, published_at FROM entries WHERE id = ANY($1)
+             UNION ALL
+             SELECT id, 'i' || inbox_handle, {fields}, published_at FROM inbox_entries WHERE id = ANY($1)"
+        ),
         [ids.to_vec().into()],
     );
     Row::find_by_statement(statement).all(db).await
@@ -206,14 +223,41 @@ async fn texts(db: &impl ConnectionTrait, ids: &[i64]) -> Result<Vec<Row>, DbErr
 /// Highlights in candidate order, skipping vanished entries and any false positives.
 async fn highlighted(
     db: &DatabaseConnection,
-    ids: &[i64],
+    keys: &[Key],
     tokens: &[text::Token],
     verify: bool,
 ) -> Result<Vec<Found>, Box<dyn Error + Send + Sync>> {
-    let rows = texts(db, ids).await?;
+    let ids: Vec<_> = keys.iter().map(|key| key.id as i64).collect();
+    // Keys sort by title hits first. If even the last title has every term, omit the bodies.
+    let titles_only = keys
+        .last()
+        .is_some_and(|key| key.title as usize == tokens.len());
+    let rows = texts(db, &ids, titles_only).await?;
+    let mut highlights = collect_highlights(rows, tokens, verify || titles_only).await?;
+    // A title may have changed since indexing. Check the full texts in that case.
+    if titles_only && highlights.len() != ids.len() {
+        let rows = texts(db, &ids, false).await?;
+        highlights = collect_highlights(rows, tokens, verify).await?;
+    }
+    Ok(ids
+        .into_iter()
+        .filter_map(|id| {
+            Some(Found {
+                id,
+                highlight: highlights.remove(&id)?,
+            })
+        })
+        .collect())
+}
+
+async fn collect_highlights(
+    rows: Vec<Row>,
+    tokens: &[text::Token],
+    verify: bool,
+) -> Result<HashMap<i64, Highlight>, tokio::task::JoinError> {
     let tokens = tokens.to_vec();
     // Entries in parallel: some have long content to read.
-    let mut highlights: HashMap<i64, Highlight> = tokio::task::spawn_blocking(move || {
+    tokio::task::spawn_blocking(move || {
         rows.into_par_iter()
             .filter_map(|row| {
                 let highlight = text::checked_highlight(
@@ -227,16 +271,7 @@ async fn highlighted(
             })
             .collect()
     })
-    .await?;
-    Ok(ids
-        .iter()
-        .filter_map(|&id| {
-            Some(Found {
-                id,
-                highlight: highlights.remove(&id)?,
-            })
-        })
-        .collect())
+    .await
 }
 
 /// Queues entries for the index; call it in the transaction storing them.
@@ -277,7 +312,7 @@ pub async fn index_pending(state: &AppState) -> Result<(), Box<dyn Error + Send 
         if ids.is_empty() {
             return Ok(());
         }
-        let rows = texts(&txn, &ids).await?;
+        let rows = texts(&txn, &ids, false).await?;
         let search = state.search.clone();
         tokio::task::spawn_blocking(move || search.index(&ids, rows)).await??;
         txn.commit().await?;
@@ -363,13 +398,4 @@ impl Row {
             source: self.source,
         }
     }
-}
-
-/// Feed and inbox entries to index that pass `filter`.
-fn rows(filter: &str) -> String {
-    format!(
-        "SELECT id, 'f' || feed_id AS source, title, description, content, published_at FROM entries WHERE {filter}
-        UNION ALL
-        SELECT id, 'i' || inbox_handle, title, description, content, published_at FROM inbox_entries WHERE {filter}"
-    )
 }
