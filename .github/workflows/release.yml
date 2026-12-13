@@ -315,6 +315,7 @@ jobs:
             artifacts/android/Yanrr-*.apk
             server/compose.yaml
             server/compose.image-proxy.yaml
+            server/compose.transcription.yaml
             docs/transcription.openapi.yaml
             server/example.env
             server/config.example.toml

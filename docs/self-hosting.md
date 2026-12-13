@@ -115,6 +115,15 @@ YANRR_TRANSCRIPTION_GATEWAY__ASSEMBLYAI_KEY=replace-me
 
 Run `docker compose up -d`. To switch, set the new provider's key, change `PROVIDER` to `deepgram` or `assemblyai` in `.env.transcription`, and run `docker compose up -d transcription`. Remove any provider-specific `YANRR_TRANSCRIPTION_GATEWAY__MODEL` override when switching. Keep the job volume and the old AssemblyAI key until its pending jobs finish. Run a single adapter per volume; it keeps temporary job mappings and results for 48 hours. Allow Deepgram requests to finish on shutdown. Without Docker, run `yanrr-transcription` with `[transcription_gateway]` from `config.example.toml` and point YANRR's `[transcription]` at it.
 
+**On another machine**, point a domain at the adapter host and open ports 80 and 443 for Caddy. On that host, run
+
+```sh
+mkdir yanrr-transcription && cd yanrr-transcription
+curl -fLo compose.yaml https://github.com/Bliod-Cook/YANRR/releases/latest/download/compose.transcription.yaml
+```
+
+Create `.env.transcription` as above only on the adapter host. In each host's `.env`, set `YANRR_TRANSCRIPTION__BASE_URL=https://transcription.example.com` (use your domain) and `YANRR_TRANSCRIPTION__API_KEY` to the same new shared secret. Leave `transcription` out of YANRR's `COMPOSE_PROFILES`. Run `docker compose up -d` on the adapter host first, then on the YANRR host.
+
 YANRR retries connection failures and explicit rate limits (429) after `Retry-After` or 30 seconds. Only unaccepted jobs may move to a new endpoint. The queue stops after 24 hours. If a submission may have reached the service, its endpoint changes after acceptance or its job disappears, YANRR does not resubmit automatically. Check the original service before retrying an uncertain job; YANRR retains the last known job ID until you retry.
 
 ## Image proxy

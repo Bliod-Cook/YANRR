@@ -1,0 +1,27 @@
+# See "Audio transcription" in docs/self-hosting.md. Set YANRR_TRANSCRIPTION__BASE_URL and
+# YANRR_TRANSCRIPTION__API_KEY in .env on both hosts. Keep provider credentials in .env.transcription here.
+services:
+  transcription:
+    image: ghcr.io/bliod-cook/yanrr-transcription:latest
+    restart: unless-stopped
+    stop_grace_period: 61m
+    env_file: .env.transcription
+    environment:
+      YANRR_TRANSCRIPTION_GATEWAY__KEY: ${YANRR_TRANSCRIPTION__API_KEY:?Set a shared secret in .env}
+    volumes:
+      - transcription:/data
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    command: caddy reverse-proxy --from ${YANRR_TRANSCRIPTION__BASE_URL:?Set the adapter URL in .env} --to transcription:3002
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - caddy:/data
+
+volumes:
+  transcription:
+  caddy:
