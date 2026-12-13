@@ -13,7 +13,7 @@ import type { Root } from "react-dom/client"
 import { createRoot } from "react-dom/client"
 import { afterEach, beforeAll, describe, expect, test, vi } from "vitest"
 
-import { AudioPlayer } from "~/atoms/player"
+import { AudioPlayer, setAudioPlayerAtomValue } from "~/atoms/player"
 import { setServerConfigs } from "~/atoms/server-configs"
 import { initializeDefaultGeneralSettings, setGeneralSetting } from "~/atoms/settings/general"
 import { jotaiStore } from "~/lib/jotai"
@@ -142,7 +142,7 @@ describe("ArticleLayout", () => {
     return host
   }
 
-  test("hides the transcription action for unsupported audio", async () => {
+  test("links the billing notice to the action and hides both for unsupported audio", async () => {
     useEntryStore.setState({ data: { [episode.id]: episode } })
     const client = new QueryClient()
     const get = vi
@@ -153,25 +153,95 @@ describe("ArticleLayout", () => {
     const view = await renderEpisode(client, get, create)
     const button = () => view.querySelector<HTMLButtonElement>("button[data-transcribe]")
     await vi.waitFor(() => expect(button()).toBeTruthy())
+    const noticeId = button()?.getAttribute("aria-describedby")
+    expect(document.getElementById(noticeId ?? "")?.textContent).toBe(
+      "entry_content.transcript.notice",
+    )
     await act(async () => {
       await client.refetchQueries({ queryKey: ["transcription"] })
     })
     expect(get).toHaveBeenCalledTimes(2)
     await vi.waitFor(() => expect(button()).toBeNull())
+    expect(view.textContent).not.toContain("entry_content.transcript.notice")
     expect(create).not.toHaveBeenCalled()
   })
 
-  test("only a manual request generates speaker turns and preserves their exact seek times", async () => {
+  const withSubtitles = () => {
     const srt = { url: "https://example.com/subtitles.srt", mime_type: "text/srt" }
     const client = new QueryClient()
     client.setQueryData(
       ["subtitles", srt.url],
-      "1\n00:00:00,000 --> 00:00:03,000\nOriginal subtitles.",
+      "1\n00:00:00,000 --> 00:00:01,110\nOriginal subtitles.\n\n2\n00:00:01,325 --> 00:00:03,000\nA second cue.",
     )
     client.setQueryDefaults(["subtitles"], { staleTime: Infinity })
     useEntryStore.setState({
       data: { [episode.id]: { ...episode, attachments: [...episode.attachments!, srt] } },
     })
+    return client
+  }
+
+  test("highlights short cues and gaps between saved player updates", async () => {
+    const view = await renderEpisode(
+      withSubtitles(),
+      async () => ({ code: 0, data: null }),
+      vi.fn(),
+    )
+    const previous = AudioPlayer.get()
+    const { audio } = AudioPlayer
+    const progress = async (time: number) => {
+      await act(async () => {
+        audio.currentTime = time
+        audio.dispatchEvent(new Event("timeupdate"))
+      })
+      return view.querySelector('[aria-current="true"]')?.textContent
+    }
+    try {
+      await act(async () => {
+        setAudioPlayerAtomValue({
+          show: true,
+          entryId: episode.id,
+          status: "playing",
+          currentTime: 1,
+        })
+        view.querySelectorAll<HTMLButtonElement>('[role="tab"]')[1]?.click()
+      })
+      expect(await progress(1)).toContain("Original subtitles.")
+      expect(await progress(1.2)).toBeUndefined()
+      expect(await progress(1.325)).toContain("A second cue.")
+    } finally {
+      await act(async () => {
+        setAudioPlayerAtomValue(previous)
+        audio.currentTime = 0
+      })
+    }
+  })
+
+  test("prefers the original cues when an AI transcript already exists", async () => {
+    const create = vi.fn()
+    const view = await renderEpisode(
+      withSubtitles(),
+      async () => ({
+        code: 0,
+        data: {
+          status: "completed",
+          durationMs: 3000,
+          language: "en",
+          segments: [{ speaker: "A", startMs: 0, endMs: 3000, text: "Generated text." }],
+        },
+      }),
+      create,
+    )
+    await act(async () => view.querySelectorAll<HTMLButtonElement>('[role="tab"]')[1]?.click())
+    await vi.waitFor(() =>
+      expect(view.textContent).toContain("entry_content.transcript.tab_source"),
+    )
+    expect(view.textContent).toContain("Original subtitles.")
+    expect(view.textContent).not.toContain("Generated text.")
+    expect(create).not.toHaveBeenCalled()
+  })
+
+  test("offers generation inside the transcript and switches sources without adding tabs", async () => {
+    const client = withSubtitles()
     const get = vi.fn(async () => ({ code: 0, data: null }))
     const create = vi.fn(async () => ({
       code: 0,
@@ -180,37 +250,61 @@ describe("ArticleLayout", () => {
         durationMs: 4000,
         language: "en",
         segments: [
-          { speaker: "A", startMs: 200, endMs: 1750, text: "Hello there." },
+          { speaker: "A", startMs: 200, endMs: 700, text: "Hello there." },
+          { speaker: "A", startMs: 870, endMs: 1750, text: "Welcome." },
           { speaker: "B", startMs: 1850, endMs: 3400, text: "Hello again." },
+          { speaker: "A", startMs: 3500, endMs: 3900, text: "Thanks." },
         ],
       },
     }))
     const view = await renderEpisode(client, get, create)
-    const button = () => view.querySelector<HTMLButtonElement>("button[data-transcribe]")
-    await vi.waitFor(() => expect(button()).toBeTruthy())
-    expect(get).toHaveBeenCalledWith(episode.id)
+    const button = () => document.querySelector<HTMLButtonElement>("button[data-transcribe]")
+    const options = () => view.querySelector<HTMLButtonElement>('button[aria-haspopup="dialog"]')
+    const tabs = view.querySelectorAll<HTMLButtonElement>('[role="tab"]')
+    expect(tabs).toHaveLength(2)
+    await vi.waitFor(() => expect(get).toHaveBeenCalledWith(episode.id))
+    expect(button()).toBeNull()
+    await act(async () => tabs[1]?.click())
+    expect(view.textContent).toContain("Original subtitles.")
+    expect(button()).toBeNull()
+    const mount = vi.spyOn(AudioPlayer, "mount").mockImplementation(() => {})
+    const timestamps = () =>
+      view.querySelectorAll<HTMLButtonElement>(
+        'button[title="entry_content.transcript.jump_to_time"]',
+      )
+    await act(async () => timestamps()[1]?.click())
+    expect(mount).toHaveBeenCalledWith(
+      expect.objectContaining({ entryId: episode.id, currentTime: 1.325 }),
+    )
+    await vi.waitFor(() => expect(options()).toBeTruthy())
+    await act(async () => options()?.click())
+    expect(document.body.textContent).toContain("entry_content.transcript.notice")
     expect(create).not.toHaveBeenCalled()
     await act(async () => {
       button()?.click()
     })
     expect(create).toHaveBeenCalledExactlyOnceWith({ entryId: episode.id, retry: false })
     await vi.waitFor(() => expect(host?.textContent).toContain("Hello again."))
+    expect(timestamps()).toHaveLength(4)
     expect(
-      [...view.querySelectorAll("[data-speaker]")].map((el) => el.getAttribute("data-speaker")),
-    ).toEqual(["A", "B"])
-    const mount = vi.spyOn(AudioPlayer, "mount").mockImplementation(() => {})
+      [...view.querySelectorAll("h3[data-speaker]")].map((el) => el.getAttribute("data-speaker")),
+    ).toEqual(["A", "B", "A"])
     await act(async () => {
-      host?.querySelector<HTMLElement>('[data-speaker="B"]')?.click()
+      timestamps()[1]?.click()
     })
-    expect(mount).toHaveBeenCalledWith(
-      expect.objectContaining({ entryId: episode.id, currentTime: 1.85 }),
+    expect(mount).toHaveBeenLastCalledWith(
+      expect.objectContaining({ entryId: episode.id, currentTime: 0.87 }),
     )
-    const tabs = view.querySelectorAll<HTMLButtonElement>('[role="tab"]')
-    expect(tabs).toHaveLength(3)
+    expect(view.querySelectorAll('[role="tab"]')).toHaveLength(2)
+    await act(async () => options()?.click())
     await act(async () => {
-      tabs[2]?.click()
+      document
+        .querySelector<HTMLButtonElement>('[role="dialog"] button[aria-pressed="false"]')
+        ?.click()
     })
     expect(view.textContent).toContain("Original subtitles.")
+    expect(view.querySelector("h3[data-speaker]")).toBeNull()
+    expect(create).toHaveBeenCalledTimes(1)
   })
 
   test("seeks from a timestamp after a line break in an audio entry", async () => {

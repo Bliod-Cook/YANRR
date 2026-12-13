@@ -338,7 +338,12 @@ async fn submits_once_resumes_polling_and_caches_speaker_turns_by_source() {
         "id": "job-1", "status": "completed", "language_code": "en", "audio_duration": 3.25, "audio_url": AUDIO,
         "utterances": [
             {"speaker": "A", "start": 100, "end": 900, "text": "Hello.", "words": []},
-            {"speaker": "B", "start": 910, "end": 3020, "text": "Hi!"}
+            {"speaker": "B", "start": 910, "end": 3020, "text": "Hi! 你好。", "words": [
+                {"text":"Hi!", "start":931, "end":1430},
+                {"text":"你", "start":1575, "end":1900},
+                {"text":"好。", "start":1920, "end":3001}
+            ]},
+            {"speaker": "A", "start": 3050, "end": 3250, "text": "Hey!"}
         ]
     });
     for reply in [
@@ -359,7 +364,9 @@ async fn submits_once_resumes_polling_and_caches_speaker_turns_by_source() {
         result["data"],
         json!({"status":"completed", "durationMs":3250,"language":"en", "segments":[
         {"speaker":"A","startMs":100,"endMs":900,"text":"Hello."},
-        {"speaker":"B","startMs":910,"endMs":3020,"text":"Hi!"}]})
+        {"speaker":"B","startMs":931,"endMs":1430,"text":"Hi!"},
+        {"speaker":"B","startMs":1575,"endMs":3001,"text":"你好。"},
+        {"speaker":"A","startMs":3050,"endMs":3250,"text":"Hey!"}]})
     );
     assert_eq!(json(app.post(API, body).await).await, result);
     assert!(!run().await.unwrap());
@@ -604,7 +611,10 @@ async fn gateway_authenticates_and_routes_old_jobs_after_a_switch() {
         "/v1/listen",
         Reply::Body(
             json!({"metadata":{"duration":1.25},"results":{"utterances":[
-        {"speaker":0,"start":0.21,"end":1.235,"transcript":"Hi"}]}})
+            {"speaker":0,"start":0.21,"end":1.235,"transcript":"Hi! Bye.", "words":[
+              {"word":"hi", "punctuated_word":"Hi!", "start":0.21, "end":0.62},
+              {"word":"Bye.", "start":0.712, "end":1.235}
+            ]}]}})
             .to_string(),
         ),
     );
@@ -625,7 +635,10 @@ async fn gateway_authenticates_and_routes_old_jobs_after_a_switch() {
     let result = json(get(&restarted, second_id).send().await.unwrap()).await;
     assert_eq!(
         result["utterances"][0],
-        json!({"speaker":"0","start":210,"end":1235,"text":"Hi"})
+        json!({"speaker":"0","start":210,"end":1235,"text":"Hi! Bye.", "words":[
+          {"text":"Hi!", "start":210, "end":620},
+          {"text":"Bye.", "start":712, "end":1235}
+        ]})
     );
     let requests = fixtures.requests("/v1/listen");
     assert_eq!(requests.len(), 1);

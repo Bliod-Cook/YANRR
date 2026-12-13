@@ -55,6 +55,15 @@ pub struct Utterance {
     pub start: u64,
     pub end: u64,
     pub text: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub words: Option<Vec<Word>>,
+}
+
+#[derive(Deserialize, Serialize)]
+pub struct Word {
+    pub text: String,
+    pub start: u64,
+    pub end: u64,
 }
 
 pub fn valid_id(id: &str) -> bool {

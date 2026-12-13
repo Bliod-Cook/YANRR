@@ -28,13 +28,8 @@ export const VideosLayout: React.FC<EntryLayoutProps> = ({ entryId, compact = fa
         <TranscriptToggle value={tab} onToggle={setTab} hasTranscript={!!subtitles} />
 
         {/* Description/Content or Transcript */}
-        {tab === "transcript" ? (
-          <MediaTranscript
-            className="prose !max-w-full dark:prose-invert"
-            srt={subtitles}
-            entryId={entryId}
-            type="subtitle"
-          />
+        {tab === "transcript" && subtitles ? (
+          <MediaTranscript segments={subtitles} entryId={entryId} type="subtitle" />
         ) : (
           <ContentBody entryId={entryId} compact={compact} noMedia={true} className="text-base" />
         )}

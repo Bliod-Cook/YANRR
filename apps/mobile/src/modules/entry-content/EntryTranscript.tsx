@@ -60,8 +60,10 @@ export function EntryTranscript({ entryId }: { entryId: string }) {
             onPress={() => void seekEntry(entryId, segment.startMs / 1000)}
           >
             <Text className="text-sm font-medium text-link">
-              {formatDuration(segment.startMs / 1000) ?? "00:00"} ·{" "}
-              {t("entry_content.transcript.speaker", { speaker: segment.speaker })}
+              {formatDuration(segment.startMs / 1000) ?? "00:00"}
+              {segment.speaker !== segments[i - 1]?.speaker && (
+                <> · {t("entry_content.transcript.speaker", { speaker: segment.speaker })}</>
+              )}
             </Text>
             <Text className="text-base text-label">{segment.text}</Text>
           </Pressable>

@@ -20,7 +20,7 @@ use tokio::{fs, sync::Semaphore};
 
 use crate::{
     fetch,
-    transcription::protocol::{self, Failure, Job, Status, Submission, Utterance},
+    transcription::protocol::{self, Failure, Job, Status, Submission, Utterance, Word},
 };
 
 #[derive(Clone, Copy, Deserialize)]
@@ -325,6 +325,15 @@ struct Turn {
     start: f64,
     end: f64,
     transcript: String,
+    words: Option<Vec<DeepgramWord>>,
+}
+
+#[derive(Deserialize)]
+struct DeepgramWord {
+    word: String,
+    punctuated_word: Option<String>,
+    start: f64,
+    end: f64,
 }
 
 async fn deepgram(gateway: &Gateway, url: &str) -> Status {
@@ -381,6 +390,16 @@ async fn deepgram(gateway: &Gateway, url: &str) -> Status {
                 start: (u.start * 1000.0).round() as u64,
                 end: (u.end * 1000.0).round() as u64,
                 text: u.transcript,
+                words: u.words.map(|words| {
+                    words
+                        .into_iter()
+                        .map(|w| Word {
+                            text: w.punctuated_word.unwrap_or(w.word),
+                            start: (w.start * 1000.0).round() as u64,
+                            end: (w.end * 1000.0).round() as u64,
+                        })
+                        .collect()
+                }),
             })
             .collect(),
     }

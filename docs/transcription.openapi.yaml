@@ -178,3 +178,24 @@ components:
           description: Offset in milliseconds, at or after start.
         text:
           type: string
+        words:
+          type: array
+          nullable: true
+          description: Optional timed words in speaking order. Omit for turn-level timing.
+          items:
+            type: object
+            required: [text, start, end]
+            properties:
+              text: { type: string, description: Word including any punctuation. }
+              start:
+                {
+                  type: integer,
+                  minimum: 0,
+                  description: Start in milliseconds from the beginning of the audio.,
+                }
+              end:
+                {
+                  type: integer,
+                  minimum: 0,
+                  description: End in milliseconds from the beginning of the audio.,
+                }

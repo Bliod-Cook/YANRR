@@ -11,7 +11,11 @@ vi.mock("../player/seek-entry", () => ({ seekEntry: seek }))
 vi.mock("@/src/atoms/server-configs", () => ({ useServerConfigs: () => ({ transcription: true }) }))
 vi.mock("@follow/store/entry/transcription", () => ({
   useTranscription: () => ({
-    segments: [{ speaker: "A", startMs: 3170, endMs: 4100, text: "Hey!" }],
+    segments: [
+      { speaker: "A", startMs: 3170, endMs: 4100, text: "Hey!" },
+      { speaker: "A", startMs: 4200, endMs: 5100, text: "How are you?" },
+      { speaker: "B", startMs: 5400, endMs: 6500, text: "Good." },
+    ],
   }),
 }))
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }))
@@ -33,6 +37,7 @@ test("expands a saved transcript and seeks within the right episode", async () =
     expect(host.textContent).not.toContain("Hey!")
     await act(async () => host.querySelector("button")?.click())
     expect(host.textContent).toContain("Hey!")
+    expect(host.textContent?.match(/entry_content\.transcript\.speaker/g)).toHaveLength(2)
     await act(async () => host.querySelectorAll("button")[1]?.click())
     expect(seek).toHaveBeenCalledWith("episode", 3.17)
   } finally {

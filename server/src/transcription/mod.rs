@@ -1,5 +1,6 @@
 //! Paid transcription work belongs to the episode, not the client that opened it.
 pub mod protocol;
+mod sentences;
 
 use std::time::Duration;
 
@@ -151,11 +152,7 @@ async fn advance(state: &AppState, config: &TranscriptionConfig, task: &mut Task
             }
             let segments: Vec<_> = utterances
                 .into_iter()
-                .map(|u| {
-                    json!({
-                        "speaker": u.speaker, "startMs": u.start, "endMs": u.end, "text": u.text,
-                    })
-                })
+                .flat_map(sentences::segments)
                 .collect();
             Outcome::Completed(json!({
                 "status": "completed",

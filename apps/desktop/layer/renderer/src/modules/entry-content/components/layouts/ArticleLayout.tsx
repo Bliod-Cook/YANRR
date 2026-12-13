@@ -6,7 +6,6 @@ import { useIsInbox } from "@follow/store/inbox/hooks"
 import { cn } from "@follow/utils"
 import { useAtomValue } from "jotai"
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react"
-import { useTranslation } from "react-i18next"
 
 import { useEntryIsInReadability } from "~/atoms/readability"
 import { useServerCapability } from "~/atoms/server-configs"
@@ -29,6 +28,8 @@ import { EntryAttachments } from "../EntryAttachments"
 import { EntryTitle } from "../EntryTitle"
 import { MediaTranscript, TranscriptToggle, useSubtitles } from "./shared"
 import { ArticleAudioPlayer } from "./shared/AudioPlayer"
+import type { TranscriptSource } from "./shared/TranscriptMenu"
+import { TranscriptionAction, TranscriptMenu } from "./shared/TranscriptMenu"
 import type { TranscriptTab } from "./shared/TranscriptToggle"
 import type { EntryLayoutProps } from "./types"
 
@@ -42,22 +43,38 @@ export const ArticleLayout: React.FC<EntryLayoutProps> = ({
   compact = false,
   noMedia = false,
 }) => {
-  const { t } = useTranslation()
   const entry = useEntry(entryId, (state) => ({
     feedId: state.feedId,
     inboxId: state.inboxHandle,
     url: state.url,
   }))
-  const { data: subtitles } = useSubtitles(entryId)
+  const { data: subtitles, isLoading: loadingSubtitles } = useSubtitles(entryId)
 
   const feed = useFeedById(entry?.feedId)
   const isInbox = useIsInbox(entry?.inboxId)
   const transcription = useTranscription(entryId, useServerCapability("transcription"))
-  const [selection, setSelection] = useState<{ entryId: string; tab: TranscriptTab }>()
-  const hasTranscript = !!(subtitles || transcription.segments)
-  const hasOriginal = !!(subtitles && transcription.segments)
-  const tab = selection?.entryId === entryId && hasTranscript ? selection.tab : "content"
-  const selectTab = (tab: TranscriptTab) => setSelection({ entryId, tab })
+  const [selection, setSelection] = useState<{
+    entryId: string
+    tab: TranscriptTab
+    source: TranscriptSource
+  }>()
+  const selected = selection?.entryId === entryId ? selection : undefined
+  const source = selected?.source ?? "original"
+  const segments =
+    source === "ai" ? (transcription.segments ?? subtitles) : (subtitles ?? transcription.segments)
+  const tab = segments && selected ? selected.tab : "content"
+  const selectSource = (source: TranscriptSource) =>
+    setSelection({ entryId, tab: "transcript", source })
+  const action = transcription.action && (
+    <TranscriptionAction
+      transcription={transcription}
+      hasSubtitles={!!subtitles}
+      onRun={() => {
+        transcription.run()
+        if (transcription.action !== "entry_content.transcript.check") selectSource("ai")
+      }}
+    />
+  )
 
   const { content } = useEntryContent(entryId)
   const isInReadability = useEntryIsInReadability(entryId)
@@ -73,32 +90,21 @@ export const ArticleLayout: React.FC<EntryLayoutProps> = ({
     <div className={cn(readableContentMaxWidthClassName, "mx-auto mt-1 px-4")}>
       <EntryTitle entryId={entryId} compact={compact} containerClassName="mt-12 print:mt-6" />
 
-      <ArticleAudioPlayer entryId={entryId} />
+      <ArticleAudioPlayer entryId={entryId}>
+        {!loadingSubtitles && !subtitles && action && (
+          <div className="border-t border-accent/10 py-3.5">{action}</div>
+        )}
+      </ArticleAudioPlayer>
 
-      {/* Content Type Toggle */}
-      {transcription.action && (
-        <div className="mt-3 text-sm text-text-secondary" aria-live="polite">
-          <button
-            type="button"
-            data-transcribe=""
-            className="text-accent transition-colors hover:text-text disabled:text-text-secondary"
-            disabled={transcription.busy}
-            onClick={() => {
-              transcription.run()
-              selectTab("transcript")
-            }}
-          >
-            {t(transcription.action)}
-          </button>
-          {transcription.note && <p className="mt-1 text-xs">{t(transcription.note)}</p>}
-        </div>
-      )}
       <TranscriptToggle
         value={tab}
-        onToggle={selectTab}
-        hasTranscript={hasTranscript}
-        hasOriginal={hasOriginal}
-      />
+        onToggle={(tab) => setSelection({ entryId, tab, source })}
+        hasTranscript={!!segments}
+      >
+        {subtitles && (action || transcription.segments) && (
+          <TranscriptMenu key={entryId} source={source} onSelect={selectSource} action={action} />
+        )}
+      </TranscriptToggle>
 
       <WrappedElementProvider>
         <div className="mx-auto mt-6 mb-32 max-w-full cursor-auto text-[0.94rem]">
@@ -109,14 +115,8 @@ export const ArticleLayout: React.FC<EntryLayoutProps> = ({
           )}
           <ErrorBoundary fallback={EntryRenderError}>
             <ReadabilityNotice entryId={entryId} />
-            {tab !== "content" ? (
-              <MediaTranscript
-                className="prose !max-w-full dark:prose-invert"
-                srt={subtitles}
-                segments={tab === "source" && hasOriginal ? undefined : transcription.segments}
-                entryId={entryId}
-                type="transcription"
-              />
+            {tab === "transcript" && segments ? (
+              <MediaTranscript segments={segments} entryId={entryId} type="transcription" />
             ) : content || isInReadability ? (
               <ShadowDOM injectHostStyles={!isInbox}>
                 {!!customCSS && <style>{customCSS}</style>}

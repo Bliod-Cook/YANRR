@@ -12,6 +12,7 @@ import { AudioPlayer, useAudioPlayerAtomSelector } from "~/atoms/player"
 interface AudioPlayerProps {
   entryId: string
   className?: string
+  children?: React.ReactNode
 }
 
 // Helper function to format duration
@@ -28,7 +29,11 @@ const formatDuration = (seconds: number) => {
   return `${minutes}:${secs.toString().padStart(2, "0")}`
 }
 
-export const ArticleAudioPlayer: React.FC<AudioPlayerProps> = ({ entryId, className }) => {
+export const ArticleAudioPlayer: React.FC<AudioPlayerProps> = ({
+  entryId,
+  className,
+  children,
+}) => {
   const { t } = useTranslation()
   const entry = useEntry(entryId, (state) => ({
     attachments: state.attachments,
@@ -153,9 +158,9 @@ export const ArticleAudioPlayer: React.FC<AudioPlayerProps> = ({ entryId, classN
         />
 
         {/* Content */}
-        <div className="relative p-5">
+        <div className="relative px-5">
           {/* Control buttons and progress bar */}
-          <div className="flex items-center gap-4">
+          <div className="flex items-center gap-4 py-5">
             {/* Control buttons */}
             <div className="flex shrink-0 items-center gap-2">
               {/* Skip Back 10s */}
@@ -299,6 +304,7 @@ export const ArticleAudioPlayer: React.FC<AudioPlayerProps> = ({ entryId, classN
               </button>
             </div>
           </div>
+          {children}
         </div>
       </m.div>
     </AnimatePresence>
