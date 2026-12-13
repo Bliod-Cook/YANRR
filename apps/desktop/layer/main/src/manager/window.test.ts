@@ -20,7 +20,7 @@ vi.mock("@follow/shared/bridge", () => ({
 vi.mock("@follow/shared/constants", () => ({ APP_PROTOCOL: "yanrr" }))
 vi.mock("electron", () => ({
   BrowserWindow: class {},
-  screen: {},
+  screen: { getDisplayMatching: () => ({ workArea: { x: 100, y: 0, width: 1200, height: 800 } }) },
 }))
 vi.mock("~/env", () => ({ isMacOS: true, isWindows: false }))
 vi.mock("~/helper", () => ({ getIconPath: vi.fn() }))
@@ -150,6 +150,24 @@ describe("webviews of the main window", () => {
 })
 
 describe("main window navigation", () => {
+  it("only opens a blank captions window on a single request from the player", () => {
+    const window = new FakeWindow()
+    bindEvents(window)
+    const open = window.webContents.setWindowOpenHandler.mock.calls[0]![0]
+    const frameName = WindowManager.prepareCaptions()
+    expect(open({ frameName, url: "https://example.org" }).action).toBe("deny")
+    const details = { frameName, url: "about:blank" }
+    const result = open(details)
+    expect(result.action).toBe("allow")
+    expect(result.overrideBrowserWindowOptions).toMatchObject({
+      alwaysOnTop: true,
+      transparent: true,
+      frame: false,
+      skipTaskbar: true,
+    })
+    expect(open(details).action).toBe("deny")
+  })
+
   const navigate = (url: string) => {
     const window = new FakeWindow()
     bindEvents(window)

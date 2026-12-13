@@ -67,6 +67,16 @@ export class AppService extends IpcService {
   }
 
   @IpcMethod()
+  prepareCaptions(): string {
+    return WindowManager.prepareCaptions()
+  }
+
+  @IpcMethod()
+  setCaptionsLocked(locked: boolean): void {
+    WindowManager.setCaptionsLocked(locked)
+  }
+
+  @IpcMethod()
   windowAction(input: WindowActionInput): void {
     const { sender } = getIpcContext()
     if (sender.getType() === "window") {

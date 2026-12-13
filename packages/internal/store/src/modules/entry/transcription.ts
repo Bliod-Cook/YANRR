@@ -63,6 +63,7 @@ export function useTranscription(entryId: string, offered: boolean) {
     action,
     note,
     busy: failedRead ? query.isFetching : busy,
+    loading: enabled && query.isPending,
     run: () => {
       if (failedRead) {
         void query.refetch()

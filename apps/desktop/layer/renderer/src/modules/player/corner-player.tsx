@@ -2,6 +2,7 @@ import { Spring } from "@follow/components/constants/spring.js"
 import { useMobile } from "@follow/components/hooks/useMobile.js"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@follow/components/ui/tooltip/index.jsx"
 import { FeedViewType } from "@follow/constants"
+import { IN_ELECTRON } from "@follow/shared/constants"
 import { useEntry } from "@follow/store/entry/hooks"
 import { useFeedById } from "@follow/store/feed/hooks"
 import { useSubscriptionByFeedId } from "@follow/store/subscription/hooks"
@@ -23,6 +24,7 @@ import type { FeedIconEntry } from "~/modules/feed/feed-icon"
 import { FeedIcon } from "~/modules/feed/feed-icon"
 
 import { COMMAND_ID } from "../command/commands/id"
+import { DesktopCaptions } from "./captions/DesktopCaptions"
 
 const handleClickPlay = () => {
   AudioPlayer.togglePlayAndPause()
@@ -261,6 +263,7 @@ const CornerPlayerImpl = ({ hideControls, rounded }: ControlButtonProps) => {
             >
               <i className="i-mgc-download-2-cute-re" />
             </ActionIcon>
+            {IN_ELECTRON && <DesktopCaptions entryId={entry.id} />}
           </div>
           {/* audio control */}
           <div className="flex items-center">

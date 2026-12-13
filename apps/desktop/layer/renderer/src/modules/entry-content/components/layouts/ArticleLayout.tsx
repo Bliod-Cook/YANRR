@@ -1,6 +1,5 @@
 import type { FeedViewType } from "@follow/constants"
 import { useEntry } from "@follow/store/entry/hooks"
-import { useTranscription } from "@follow/store/entry/transcription"
 import { useFeedById } from "@follow/store/feed/hooks"
 import { useIsInbox } from "@follow/store/inbox/hooks"
 import { cn } from "@follow/utils"
@@ -26,11 +25,12 @@ import { EntryRenderError } from "../entry-content/EntryRenderError"
 import { ReadabilityNotice } from "../entry-content/ReadabilityNotice"
 import { EntryAttachments } from "../EntryAttachments"
 import { EntryTitle } from "../EntryTitle"
-import { MediaTranscript, TranscriptToggle, useSubtitles } from "./shared"
+import { MediaTranscript, TranscriptToggle } from "./shared"
 import { ArticleAudioPlayer } from "./shared/AudioPlayer"
 import type { TranscriptSource } from "./shared/TranscriptMenu"
 import { TranscriptionAction, TranscriptMenu } from "./shared/TranscriptMenu"
 import type { TranscriptTab } from "./shared/TranscriptToggle"
+import { useEpisodeTranscript } from "./shared/useEpisodeTranscript"
 import type { EntryLayoutProps } from "./types"
 
 const ArticleAISummary = lazy(() =>
@@ -48,23 +48,21 @@ export const ArticleLayout: React.FC<EntryLayoutProps> = ({
     inboxId: state.inboxHandle,
     url: state.url,
   }))
-  const { data: subtitles, isLoading: loadingSubtitles } = useSubtitles(entryId)
+  const { subtitles, loadingSubtitles, transcription, source, select, segments, speakers } =
+    useEpisodeTranscript(entryId)
 
   const feed = useFeedById(entry?.feedId)
   const isInbox = useIsInbox(entry?.inboxId)
-  const transcription = useTranscription(entryId, useServerCapability("transcription"))
   const [selection, setSelection] = useState<{
     entryId: string
     tab: TranscriptTab
-    source: TranscriptSource
   }>()
   const selected = selection?.entryId === entryId ? selection : undefined
-  const source = selected?.source ?? "original"
-  const segments =
-    source === "ai" ? (transcription.segments ?? subtitles) : (subtitles ?? transcription.segments)
   const tab = segments && selected ? selected.tab : "content"
-  const selectSource = (source: TranscriptSource) =>
-    setSelection({ entryId, tab: "transcript", source })
+  const selectSource = (source: TranscriptSource) => {
+    select(source)
+    setSelection({ entryId, tab: "transcript" })
+  }
   const action = transcription.action && (
     <TranscriptionAction
       transcription={transcription}
@@ -98,7 +96,7 @@ export const ArticleLayout: React.FC<EntryLayoutProps> = ({
 
       <TranscriptToggle
         value={tab}
-        onToggle={(tab) => setSelection({ entryId, tab, source })}
+        onToggle={(tab) => setSelection({ entryId, tab })}
         hasTranscript={!!segments}
       >
         {subtitles && (action || transcription.segments) && (
@@ -118,7 +116,7 @@ export const ArticleLayout: React.FC<EntryLayoutProps> = ({
             {tab === "transcript" && segments ? (
               <MediaTranscript
                 segments={segments}
-                speakers={segments === transcription.segments ? transcription.speakers : undefined}
+                speakers={speakers}
                 entryId={entryId}
                 type="transcription"
               />

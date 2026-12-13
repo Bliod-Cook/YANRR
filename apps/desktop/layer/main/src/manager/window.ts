@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto"
 import { fileURLToPath } from "node:url"
 
 import { callWindowExpose, WindowState } from "@follow/shared/bridge"
@@ -68,6 +69,20 @@ class WindowManagerStatic {
     mainWindow: null as BrowserWindow | null,
   }
 
+  private captions: BrowserWindow | null = null
+  private captionRequest: string | null = null
+
+  // Only the player has the one-use target name. Links in articles cannot create overlays.
+  prepareCaptions() {
+    this.captionRequest = randomUUID()
+    return this.captionRequest
+  }
+
+  setCaptionsLocked(locked: boolean) {
+    this.captions?.setIgnoreMouseEvents(locked)
+    this.captions?.setFocusable(!locked)
+  }
+
   private bindEvents(window: BrowserWindow) {
     window.on("leave-html-full-screen", () => {
       // To solve the vibrancy losing issue when leaving full screen mode
@@ -96,6 +111,43 @@ class WindowManagerStatic {
     const isWebProtocol = (protocol: string) => protocol === "http" || protocol === "https"
 
     window.webContents.setWindowOpenHandler((details) => {
+      if (
+        this.captionRequest &&
+        details.frameName === this.captionRequest &&
+        details.url === "about:blank"
+      ) {
+        this.captionRequest = null
+        const { workArea } = screen.getDisplayMatching(window.getBounds())
+        const width = Math.min(780, workArea.width)
+        const height = 222
+        window.webContents.once("did-create-window", (overlay) => {
+          this.captions?.destroy()
+          this.captions = overlay
+          overlay.webContents.setWindowOpenHandler(() => ({ action: "deny" }))
+          overlay.webContents.on("will-navigate", (event) => event.preventDefault())
+          overlay.once("closed", () => {
+            if (this.captions === overlay) this.captions = null
+          })
+          overlay.showInactive()
+        })
+        return {
+          action: "allow",
+          overrideBrowserWindowOptions: {
+            width,
+            height,
+            x: workArea.x + Math.round((workArea.width - width) / 2),
+            y: workArea.y + workArea.height - height - 28,
+            show: false,
+            frame: false,
+            transparent: true,
+            hasShadow: false,
+            alwaysOnTop: true,
+            resizable: false,
+            fullscreenable: false,
+            skipTaskbar: true,
+          },
+        }
+      }
       const protocol = parseProtocol(details.url)
       if (protocol && !isWebProtocol(protocol) && isIgnoredProtocol(protocol)) {
         logger.warn("Blocked window.open for ignored protocol", {
