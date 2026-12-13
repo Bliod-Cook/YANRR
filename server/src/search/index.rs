@@ -99,28 +99,35 @@ impl Terms {
                 .collect();
             return Box::new(PhraseQuery::new(terms));
         }
-        self.query(token).0
+        self.lookup(token)
     }
 
-    /// The texts that may have `token`, and whether one must still be checked: the index can't tell where terms
-    /// are.
-    fn query(&self, token: &Token) -> (Box<dyn Query>, bool) {
+    /// An exact term or prefix. Longer CJK runs are handled by the field's caller.
+    fn lookup(&self, token: &Token) -> Box<dyn Query> {
         match token {
-            Token::Cjk(run) => {
-                let chars: Vec<char> = run.chars().collect();
-                match chars.len() {
-                    1 | 3 => (term(self.cjk, run), false),
-                    2 => (prefix(self.cjk, run), false),
-                    _ => {
-                        let trigrams = chars.windows(3).map(String::from_iter);
-                        let terms = trigrams.map(|trigram| term(self.cjk, &trigram)).collect();
-                        (Box::new(all(terms)), true)
-                    }
-                }
-            }
-            Token::Word(word) if word.chars().count() < 3 => (term(self.word, word), false),
-            Token::Word(word) => (prefix(self.word, word), false),
+            Token::Cjk(run) if run.chars().count() == 2 => prefix(self.cjk, run),
+            Token::Cjk(run) => term(self.cjk, run),
+            Token::Word(word) if word.chars().count() < 3 => term(self.word, word),
+            Token::Word(word) => prefix(self.word, word),
         }
+    }
+
+    /// Keep all required terms in one intersection. Only long CJK runs need a
+    /// subsequent check that their trigrams occur together in order.
+    fn require(&self, token: &Token, clauses: &mut Vec<Box<dyn Query>>) -> bool {
+        if let Token::Cjk(run) = token
+            && run.chars().nth(3).is_some()
+        {
+            let chars: Vec<_> = run.chars().collect();
+            clauses.extend(
+                chars
+                    .windows(3)
+                    .map(|gram| term(self.cjk, &String::from_iter(gram))),
+            );
+            return true;
+        }
+        clauses.push(self.lookup(token));
+        false
     }
 }
 
@@ -234,9 +241,7 @@ impl Plan {
         let mut verify = false;
         let mut clauses = Vec::new();
         for token in tokens {
-            let (clause, check) = fields.text.query(token);
-            clauses.push(clause);
-            verify |= check;
+            verify |= fields.text.require(token, &mut clauses);
         }
         let scope = match within {
             Within::Sources(sources) => sources
@@ -465,6 +470,9 @@ mod tests {
             "<script>hiddenword</script>visible",
             "甲乙 丙丁",
             "甲乙丙丁",
+            "Rust 量子计算和人工智能",
+            "Rust 量子计，子计算和人工智能",
+            "Rust 量子计算和人工智，工智能",
         ]
         .map(String::from)
         .into();
@@ -478,6 +486,8 @@ mod tests {
         let queries = [
             "量子计算",
             "量子 计算",
+            "量子计算 人工智能 rust",
+            "量子计算和人工智能",
             "子计",
             "计量",
             "破",
