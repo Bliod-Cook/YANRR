@@ -302,8 +302,8 @@ pub async fn migrate(
         ON CONFLICT DO NOTHING";
     txn.execute_raw(statement(kept_sql, Some(&users))).await?;
     // Duplicate GUIDs stay behind. Carry their jobs to the surviving entry, still
-    // keyed by the exact audio hash. Never replace a completed or in-flight job
-    // with a queued request.
+    // keyed by the exact audio hash. Prefer a readable transcript even while
+    // speaker identification is pending, then an in-flight job over a queued one.
     let jobs = "WITH moved AS (
         DELETE FROM transcriptions t USING entries src, entries dst
         WHERE t.entry_id = src.id AND src.feed_id = $1 AND dst.feed_id = $2 AND dst.guid = src.guid
@@ -314,7 +314,7 @@ pub async fn migrate(
     ON CONFLICT (entry_id, source_hash) DO UPDATE
     SET (status, endpoint_hash, remote_id, started_at, due_at, result) =
         (excluded.status, excluded.endpoint_hash, excluded.remote_id, excluded.started_at, excluded.due_at, excluded.result)
-    WHERE (excluded.status = 'completed' AND transcriptions.status <> 'completed')
+    WHERE (excluded.result IS NOT NULL AND transcriptions.result IS NULL)
        OR (transcriptions.status IN ('queued', 'failed') AND excluded.status IN ('submitting', 'processing', 'uncertain'))";
     txn.execute_raw(statement(jobs, None)).await?;
     // Unread marks of moved entries follow them.

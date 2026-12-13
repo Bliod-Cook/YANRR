@@ -249,6 +249,10 @@ describe("ArticleLayout", () => {
         status: "completed",
         durationMs: 4000,
         language: "en",
+        speakers: {
+          A: { name: "Yiwen", role: "host" },
+          B: { role: "clip" },
+        },
         segments: [
           { speaker: "A", startMs: 200, endMs: 700, text: "Hello there." },
           { speaker: "A", startMs: 870, endMs: 1750, text: "Welcome." },
@@ -289,6 +293,11 @@ describe("ArticleLayout", () => {
     expect(
       [...view.querySelectorAll("h3[data-speaker]")].map((el) => el.getAttribute("data-speaker")),
     ).toEqual(["A", "B", "A"])
+    const speakers = view.querySelectorAll("h3[data-speaker]")
+    expect(speakers[0]?.textContent).toContain("Yiwen")
+    expect(speakers[0]?.textContent).toContain("entry_content.transcript.host")
+    expect(speakers[1]?.textContent).toContain("entry_content.transcript.clip")
+    expect(speakers[2]?.textContent).toContain("Yiwen")
     await act(async () => {
       timestamps()[1]?.click()
     })
@@ -304,6 +313,7 @@ describe("ArticleLayout", () => {
     })
     expect(view.textContent).toContain("Original subtitles.")
     expect(view.querySelector("h3[data-speaker]")).toBeNull()
+    expect(view.textContent).not.toContain("Yiwen")
     expect(create).toHaveBeenCalledTimes(1)
   })
 

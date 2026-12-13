@@ -73,6 +73,9 @@ enabled = false
 # Raw Authorization value. Omit for services that need none.
 # YANRR_TRANSCRIPTION__API_KEY
 # api_key = ""
+# Optional. Send show notes and transcript excerpts to [ai] for speaker identification.
+# YANRR_TRANSCRIPTION__IDENTIFY_SPEAKERS
+# identify_speakers = false
 
 # Only yanrr-transcription reads this table. It can use its own config file.
 # [transcription_gateway]

@@ -133,6 +133,9 @@ pub struct AiConfig {
 pub struct TranscriptionConfig {
     pub base_url: String,
     pub api_key: Option<String>,
+    /// Use the configured AI model to label speakers on newly completed transcripts.
+    #[serde(default)]
+    pub identify_speakers: bool,
 }
 
 /// The MCP server at `/api/mcp`, which agents reach with tokens their users issue.
@@ -196,6 +199,13 @@ mod tests {
     use figment::Jail;
 
     use super::*;
+
+    #[test]
+    fn transcription_does_not_send_text_to_ai_by_default() {
+        let config: TranscriptionConfig =
+            serde_json::from_str(r#"{"base_url":"https://example.com"}"#).unwrap();
+        assert!(!config.identify_speakers);
+    }
 
     #[test]
     fn environment_overrides_and_extends_the_file() {

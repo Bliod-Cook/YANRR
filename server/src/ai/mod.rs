@@ -287,7 +287,7 @@ struct Message {
 }
 
 /// The model's answer to the `user` message under the `system` prompt.
-async fn complete(
+pub(crate) async fn complete(
     http: &Client,
     config: &AiConfig,
     system: &str,

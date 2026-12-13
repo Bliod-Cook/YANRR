@@ -73,6 +73,11 @@ export interface TranscriptSegment {
   text: string
 }
 
+export interface TranscriptSpeaker {
+  name?: string
+  role: "host" | "guest" | "clip" | "unknown"
+}
+
 export type Transcription =
   | { status: "processing" | "failed" | "uncertain" | "unsupported" }
   | {
@@ -80,6 +85,8 @@ export type Transcription =
       durationMs: number
       language: string | null
       segments: TranscriptSegment[]
+      speakers?: Record<string, TranscriptSpeaker>
+      speakersPending?: boolean
     }
 
 /** What an MCP token lets an agent read */

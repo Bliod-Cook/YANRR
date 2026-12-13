@@ -1,6 +1,7 @@
 //! Paid transcription work belongs to the episode, not the client that opened it.
 pub mod protocol;
 mod sentences;
+mod speakers;
 
 use std::time::Duration;
 
@@ -75,6 +76,8 @@ struct Task {
     status: String,
     remote_id: Option<String>,
     attachments: Option<Value>,
+    result: Option<Value>,
+    notes: Option<String>,
     expired: bool,
     lease: DateTime<Utc>,
 }
@@ -175,10 +178,14 @@ pub async fn run_next(state: &AppState) -> Result<bool, DbErr> {
         ORDER BY due_at LIMIT 1 FOR UPDATE SKIP LOCKED
     ) UPDATE transcriptions t SET due_at = now() + interval '90 seconds',
         endpoint_hash = CASE WHEN next.status = 'queued' THEN $1 ELSE t.endpoint_hash END,
-        status = CASE WHEN next.status = 'queued' THEN 'submitting' ELSE next.status END
+        status = CASE next.status WHEN 'queued' THEN 'submitting'
+            WHEN 'speakers_queued' THEN 'identifying' ELSE next.status END
     FROM next, entries e
     WHERE t.entry_id = next.entry_id AND t.source_hash = next.source_hash AND e.id = t.entry_id
     RETURNING t.entry_id, t.source_hash, t.endpoint_hash, next.status, t.remote_id, e.attachments,
+        CASE WHEN next.status = 'speakers_queued' THEN t.result END AS result,
+        CASE WHEN next.status = 'speakers_queued' THEN
+            concat_ws(' ', e.title, coalesce(nullif(e.content, ''), e.description)) END AS notes,
         t.started_at <= now() - interval '24 hours' AS expired, t.due_at AS lease";
     let Some(mut task) = Task::find_by_statement(Statement::from_sql_and_values(
         DbBackend::Postgres,
@@ -190,10 +197,36 @@ pub async fn run_next(state: &AppState) -> Result<bool, DbErr> {
     else {
         return Ok(false);
     };
+    // The transcript is already readable. A reclaimed AI request must not repeat either paid call.
+    if matches!(task.status.as_str(), "speakers_queued" | "identifying") {
+        let mut update = json!({});
+        if config.identify_speakers
+            && source_hash(task.attachments.as_ref()).as_ref() == Some(&task.source_hash)
+            && let (Some(ai), Some(result), Some(notes)) =
+                (&state.config.ai, &task.result, &task.notes)
+            && let Some(names) = speakers::identify(state, ai, notes, result).await
+        {
+            update["speakers"] = names;
+        }
+        state.db.execute_raw(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            "UPDATE transcriptions SET status = 'completed', due_at = NULL, result = result || $4::jsonb
+             WHERE entry_id = $1 AND source_hash = $2 AND due_at = $3",
+            [task.entry_id.into(), task.source_hash.into(), task.lease.into(), update.into()],
+        )).await?;
+        return Ok(true);
+    }
     let (status, delay, result) = match advance(state, config, &mut task).await {
         Outcome::Poll => ("processing", None, None),
         // Use the pre-claim state: a throttled GET must remain a GET, never a new POST.
         Outcome::RetryAfter(delay) => (task.status.as_str(), Some(delay.as_secs() as i32), None),
+        Outcome::Completed(data)
+            if config.identify_speakers
+                && state.config.ai.is_some()
+                && data["segments"].as_array().is_some_and(|s| !s.is_empty()) =>
+        {
+            ("speakers_queued", None, Some(data))
+        }
         Outcome::Completed(data) => ("completed", None, Some(data)),
         Outcome::Failed => ("failed", None, None),
         Outcome::Uncertain => ("uncertain", None, None),
@@ -204,6 +237,7 @@ pub async fn run_next(state: &AppState) -> Result<bool, DbErr> {
             DbBackend::Postgres,
             "UPDATE transcriptions SET status = $4, remote_id = $5, result = $6,
                 due_at = CASE
+                    WHEN $4 = 'speakers_queued' THEN now()
                     WHEN $7::int IS NOT NULL THEN LEAST(started_at + interval '24 hours',
                         now() + $7 * interval '1 second')
                     WHEN $4 = 'processing' THEN now() +

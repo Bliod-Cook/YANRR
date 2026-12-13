@@ -116,7 +116,12 @@ export const ArticleLayout: React.FC<EntryLayoutProps> = ({
           <ErrorBoundary fallback={EntryRenderError}>
             <ReadabilityNotice entryId={entryId} />
             {tab === "transcript" && segments ? (
-              <MediaTranscript segments={segments} entryId={entryId} type="transcription" />
+              <MediaTranscript
+                segments={segments}
+                speakers={segments === transcription.segments ? transcription.speakers : undefined}
+                entryId={entryId}
+                type="transcription"
+              />
             ) : content || isInReadability ? (
               <ShadowDOM injectHostStyles={!isInbox}>
                 {!!customCSS && <style>{customCSS}</style>}

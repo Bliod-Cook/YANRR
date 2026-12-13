@@ -22,7 +22,10 @@ export function useTranscription(entryId: string, offered: boolean) {
     queryKey,
     enabled,
     queryFn: async () => (await api().transcription.get(entryId)).data,
-    refetchInterval: ({ state }) => (state.data?.status === "processing" ? 4000 : false),
+    refetchInterval: ({ state: { data } }) =>
+      data?.status === "processing" || (data?.status === "completed" && data.speakersPending)
+        ? 4000
+        : false,
     retry: false,
   })
   const create = useMutation({
@@ -71,5 +74,6 @@ export function useTranscription(entryId: string, offered: boolean) {
       }
     },
     segments: data?.status === "completed" ? data.segments : undefined,
+    speakers: data?.status === "completed" ? data.speakers : undefined,
   } as const
 }

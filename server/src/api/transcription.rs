@@ -85,6 +85,11 @@ async fn transcription(
     };
     let status: String = row.try_get("", "status")?;
     Ok(ok(match status.as_str() {
+        "speakers_queued" | "identifying" => {
+            let mut result: Value = row.try_get("", "result")?;
+            result["speakersPending"] = json!(true);
+            result
+        }
         "completed" => row.try_get::<Value>("", "result")?,
         "failed" | "uncertain" => json!({"status":status}),
         _ => json!({"status":"processing"}),

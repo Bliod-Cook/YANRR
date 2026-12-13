@@ -103,6 +103,8 @@ Off by default. When enabled, subscribers to an **Audio** feed can select **Gene
 
 The **Auto-transcribe new audio** action queues matching new episodes during server refresh, even when all clients are closed. It skips blocked entries and does not backfill existing episodes. Limit the rule to specific feeds to control costs.
 
+Speaker identification is off by default. To enable it, configure AI and set `YANRR_TRANSCRIPTION__IDENTIFY_SPEAKERS=true` or `identify_speakers = true` under `[transcription]`. After publishing a new transcript, YANRR sends selected dialogue and the first 2,400 characters of the combined episode title and show notes as plain text to the configured AI model. This can incur additional charges. If identification fails, the original speaker labels remain. Existing transcripts are left unchanged.
+
 **Direct**: set `YANRR_TRANSCRIPTION__BASE_URL=https://api.assemblyai.com` and `YANRR_TRANSCRIPTION__API_KEY` in `.env`, then run `docker compose up -d`. Any service implementing the [two-operation OpenAPI contract](transcription.openapi.yaml) works. Use the base URL **before** `/v2`; the key is the raw `Authorization` header, optional for unauthenticated services.
 
 **Bundled adapter**: to switch providers without reconfiguring YANRR, add `transcription` to `COMPOSE_PROFILES` in `.env` and use `YANRR_TRANSCRIPTION__BASE_URL=http://transcription:3002`. Set `YANRR_TRANSCRIPTION__API_KEY` to a new shared secret (`openssl rand -hex 32`), **not** a provider key. Create `.env.transcription` beside `.env` with the provider credentials, for example:

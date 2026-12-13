@@ -31,6 +31,7 @@ async fn server(url: String, key: String) -> TestApp {
         config.transcription = Some(yanrr::config::TranscriptionConfig {
             base_url: url,
             api_key: Some(key),
+            identify_speakers: true,
         })
     })
     .await
@@ -297,6 +298,90 @@ async fn rules_queue_only_matching_new_audio_on_the_server() {
         serde_json::from_str::<Value>(&posts[0].body).unwrap()["audio_url"],
         AUDIO
     );
+}
+
+#[tokio::test]
+async fn names_speakers_after_publishing_the_transcript_without_resubmitting_audio() {
+    let fixtures = Fixtures::spawn().await;
+    let app = server(fixtures.url(""), "secret".into()).await;
+    let mut worker = app.state.clone();
+    let mut ai = common::fake_ai(&fixtures);
+    ai.base_url = fixtures.url("/speaker-ai");
+    std::sync::Arc::make_mut(&mut worker.config).ai = Some(ai);
+    let id = episode(&app, &fixtures, AUDIO, 4).await;
+    let path = format!("{API}?entryId={id}");
+    app.state
+        .db
+        .execute_unprepared(
+            "UPDATE entries SET content='<p>【主播】Yiwen</p><p>【嘉宾】徐熠兴</p>'",
+        )
+        .await
+        .unwrap();
+    let reply = json!({
+        "id":"job", "status":"completed", "language_code":"zh", "audio_duration":5,
+        "utterances":[
+            {"speaker":"A","start":0,"end":1200,"text":"我是艺文。"},
+            {"speaker":"B","start":1420,"end":4500,"text":"我是徐一星。"}
+        ]
+    });
+    fixtures.set(SUBMIT, Reply::Body(reply.to_string()));
+    let chat = "/speaker-ai/chat/completions";
+    let labels = json!({"speakers":[
+        {"id":"A","role":"host","name":"Yiwen","turns":[1]},
+        {"id":"B","role":"guest","name":"徐熠兴","turns":[2]},
+        {"id":"X","role":"host","name":"Yiwen","turns":[1]}
+    ]});
+    fixtures.set(
+        chat,
+        Reply::Body(
+            json!({"choices":[{"message":{"content":format!("```json\n{labels}\n```")}}]})
+                .to_string(),
+        ),
+    );
+    let run = || yanrr::transcription::run_next(&worker);
+    for success in [true, false] {
+        if !success {
+            fixtures.set(chat, Reply::Status(500));
+            app.state
+                .db
+                .execute_unprepared(
+                    "UPDATE entries SET attachments=replace(attachments::text, 'show.mp3', 'new.mp3')::jsonb",
+                )
+                .await
+                .unwrap();
+        }
+        let body = json!({"entryId":id});
+        assert_eq!(
+            json(app.post(API, body.clone()).await).await["data"]["status"],
+            "processing"
+        );
+        assert!(run().await.unwrap());
+        let pending = json(app.get(&path).await).await["data"].clone();
+        assert_eq!(pending["status"], "completed");
+        assert_eq!(pending["segments"][1]["speaker"], "B");
+        assert_eq!(pending["speakersPending"], true);
+        let (a, b) = tokio::join!(run(), run());
+        assert_ne!(a.unwrap(), b.unwrap());
+        let result = json(app.post(API, body).await).await["data"].clone();
+        assert_eq!(result["segments"], pending["segments"]);
+        assert!(result.get("speakersPending").is_none());
+        if success {
+            assert_eq!(
+                result["speakers"],
+                json!({"A":{"name":"Yiwen","role":"host"},"B":{"name":"徐熠兴","role":"guest"}})
+            );
+        } else {
+            assert!(result.get("speakers").is_none());
+        }
+        assert!(!run().await.unwrap());
+    }
+    assert_eq!(fixtures.requests(SUBMIT).len(), 2);
+    let requests = fixtures.requests(chat);
+    assert_eq!(requests.len(), 2);
+    let request = &requests[0];
+    assert_eq!(request.authorization.as_deref(), Some("Bearer ai-key"));
+    assert!(request.body.contains("徐熠兴") && request.body.contains("我是徐一星"));
+    assert!(!request.body.contains("token=private") && !request.body.contains("<p>"));
 }
 
 #[tokio::test]
@@ -709,7 +794,20 @@ async fn merging_a_duplicate_episode_reuses_its_transcription() {
             .status()
             .is_success()
     );
-    assert!(yanrr::transcription::run_next(&app.state).await.unwrap());
+    let mut worker = app.state.clone();
+    std::sync::Arc::make_mut(&mut worker.config).ai = Some(common::fake_ai(&f));
+    assert!(yanrr::transcription::run_next(&worker).await.unwrap());
+    assert_eq!(job(&app).await.0, "speakers_queued");
+    // The target also queued the same episode while the source was transcribing it.
+    app.state
+        .db
+        .execute_unprepared(
+            "INSERT INTO transcriptions (entry_id, source_hash, endpoint_hash, status)
+             SELECT e.id, t.source_hash, t.endpoint_hash, 'queued'
+             FROM entries e JOIN transcriptions t ON e.id <> t.entry_id",
+        )
+        .await
+        .unwrap();
     f.set("/show", Reply::MovedTo("/target"));
     yanrr::fetch::refresh_feed(&app.state, feed_id)
         .await
@@ -719,6 +817,8 @@ async fn merging_a_duplicate_episode_reuses_its_transcription() {
     assert_ne!(old_id, new_id);
     let answer = json(app.post(API, json!({"entryId":new_id})).await).await;
     assert_eq!(answer["data"]["status"], "completed");
+    assert_eq!(answer["data"]["speakersPending"], true);
+    assert!(yanrr::transcription::run_next(&app.state).await.unwrap());
     assert!(!yanrr::transcription::run_next(&app.state).await.unwrap());
     assert_eq!(f.requests(SUBMIT).len(), 1);
 }

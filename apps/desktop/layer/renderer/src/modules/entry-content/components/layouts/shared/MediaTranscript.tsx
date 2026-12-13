@@ -1,3 +1,4 @@
+import type { TranscriptSpeaker } from "@follow/store/api-contract"
 import { useEntry } from "@follow/store/entry/hooks"
 import { cn } from "@follow/utils"
 import { formatDuration } from "@follow/utils/duration"
@@ -17,11 +18,12 @@ function subscribeToPlayback(update: () => void) {
 
 interface MediaTranscriptProps {
   segments: Cue[]
+  speakers?: Record<string, TranscriptSpeaker>
   entryId: string
   type: "subtitle" | "transcription"
 }
 
-export const MediaTranscript = ({ segments, entryId, type }: MediaTranscriptProps) => {
+export const MediaTranscript = ({ segments, speakers, entryId, type }: MediaTranscriptProps) => {
   const { t } = useTranslation()
   const audioUrl = useEntry(
     entryId,
@@ -72,6 +74,7 @@ export const MediaTranscript = ({ segments, entryId, type }: MediaTranscriptProp
           key={index}
           cue={cue}
           showSpeaker={!!cue.speaker && cue.speaker !== segments[index - 1]?.speaker}
+          speaker={cue.speaker ? speakers?.[cue.speaker] : undefined}
           isActive={index === activeIndex}
           isPast={activeIndex < 0 ? currentMs >= cue.endMs : index < activeIndex}
           onJump={seekable ? jump : undefined}
@@ -85,12 +88,14 @@ const TranscriptCue = memo(
   ({
     cue,
     showSpeaker,
+    speaker,
     isActive,
     isPast,
     onJump,
   }: {
     cue: Cue
     showSpeaker: boolean
+    speaker?: TranscriptSpeaker
     isActive: boolean
     isPast: boolean
     onJump?: (startMs: number) => void
@@ -105,7 +110,14 @@ const TranscriptCue = memo(
             className="mt-4 mb-1.5 flex items-center gap-2 pr-3 pl-4 text-[13px] font-semibold text-accent first:mt-0"
           >
             <i aria-hidden="true" className="i-mgc-voice-cute-re size-4" />
-            {t("entry_content.transcript.speaker", { speaker: cue.speaker })}
+            <span className="truncate">
+              {speaker?.name ?? t("entry_content.transcript.speaker", { speaker: cue.speaker })}
+            </span>
+            {speaker?.role && speaker.role !== "unknown" && (
+              <span className="shrink-0 rounded-md bg-fill-tertiary px-1.5 py-0.5 text-[11px] leading-4 font-medium text-text-secondary">
+                {t(`entry_content.transcript.${speaker.role}`)}
+              </span>
+            )}
             <span className="ml-1 h-px flex-1 bg-linear-to-r from-fill to-transparent" />
           </h3>
         )}

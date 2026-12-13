@@ -11,7 +11,7 @@ import { seekEntry } from "../player/seek-entry"
 
 export function EntryTranscript({ entryId }: { entryId: string }) {
   const { t } = useTranslation()
-  const { action, note, run, busy, segments } = useTranscription(
+  const { action, note, run, busy, segments, speakers } = useTranscription(
     entryId,
     useServerConfigs()?.transcription === true,
   )
@@ -51,23 +51,36 @@ export function EntryTranscript({ entryId }: { entryId: string }) {
         <Text className="text-secondary-label">{t("entry_content.transcript.empty")}</Text>
       )}
       {open &&
-        segments.map((segment, i) => (
-          <Pressable
-            key={`${segment.startMs}:${i}`}
-            className="gap-1 py-2"
-            accessibilityRole="button"
-            accessibilityHint={t("entry_content.transcript.jump_to_time")}
-            onPress={() => void seekEntry(entryId, segment.startMs / 1000)}
-          >
-            <Text className="text-sm font-medium text-link">
-              {formatDuration(segment.startMs / 1000) ?? "00:00"}
-              {segment.speaker !== segments[i - 1]?.speaker && (
-                <> · {t("entry_content.transcript.speaker", { speaker: segment.speaker })}</>
-              )}
-            </Text>
-            <Text className="text-base text-label">{segment.text}</Text>
-          </Pressable>
-        ))}
+        segments.map((segment, i) => {
+          const speaker = speakers?.[segment.speaker]
+          return (
+            <Pressable
+              key={`${segment.startMs}:${i}`}
+              className="gap-1 py-2"
+              accessibilityRole="button"
+              accessibilityHint={t("entry_content.transcript.jump_to_time")}
+              onPress={() => void seekEntry(entryId, segment.startMs / 1000)}
+            >
+              <Text className="text-sm font-medium text-link">
+                {formatDuration(segment.startMs / 1000) ?? "00:00"}
+                {segment.speaker !== segments[i - 1]?.speaker && (
+                  <>
+                    {" · "}
+                    {speaker?.name ??
+                      t("entry_content.transcript.speaker", { speaker: segment.speaker })}
+                    {speaker?.role && speaker.role !== "unknown" && (
+                      <Text className="text-xs text-secondary-label">
+                        {"  "}
+                        {t(`entry_content.transcript.${speaker.role}`)}
+                      </Text>
+                    )}
+                  </>
+                )}
+              </Text>
+              <Text className="text-base text-label">{segment.text}</Text>
+            </Pressable>
+          )
+        })}
     </View>
   )
 }
