@@ -60,7 +60,8 @@ const EntryContentImpl: Component<EntryContentProps> = ({
   useTitle(title)
   const mcpEnabled = useServerCapability("mcp")
   const isLoggedIn = useIsLoggedIn()
-  useRecordEntryOpened(entryId, mcpEnabled && isLoggedIn)
+  const revision = useEntry(entryId, (state) => state.revision)
+  useRecordEntryOpened(entryId, mcpEnabled && isLoggedIn, revision)
   const isInReadabilityMode = useEntryIsInReadability(entryId)
 
   const { error, content, isPending } = useEntryContent(entryId)

@@ -20,12 +20,28 @@ import type { MeModel } from "../modules/user/store"
 /** A single entry, with whether the user read it where the server tells */
 type SingleEntry = EntryGetByIdData | NonNullable<ExtractResponseData<InboxEntryGetResponse>>
 
+/** Inbox revision fields are not part of the upstream SDK. */
+function inboxVersion(entry: {
+  id: string
+  revision?: number
+  seenRevision?: number
+  updatedAt?: string | null
+}) {
+  if (entry.revision == null) return {}
+  return {
+    revision: entry.revision,
+    seenRevision: entry.seenRevision,
+    updatedAt: entry.updatedAt ? new Date(entry.updatedAt) : null,
+  }
+}
+
 class APIMorph {
   /** The entry the server sent, with the read state of `current` where it sent none */
   toEntry(data: SingleEntry | null | undefined, current?: EntryModel): EntryModel | null {
     if (!data) return null
 
     return {
+      ...inboxVersion(data.entries),
       id: data.entries.id,
       title: data.entries.title,
       url: data.entries.url,
@@ -50,7 +66,10 @@ class APIMorph {
       language: data.entries.language,
       feedId: data.feeds.id,
       inboxHandle: "feeds" in data ? (data.feeds.type === "inbox" ? data.feeds.id : null) : null,
-      read: ("read" in data ? data.read : undefined) ?? current?.read ?? false,
+      read:
+        ("read" in data ? data.read : undefined) ??
+        current?.read ??
+        ("read" in data.entries && data.entries.read === true),
       settings: "settings" in data ? data.settings || null : null,
     }
   }
@@ -146,6 +165,7 @@ class APIMorph {
     const entries: EntryModel[] = []
     for (const item of data ?? []) {
       entries.push({
+        ...inboxVersion(item.entries),
         id: item.entries.id,
         title: item.entries.title,
         url: item.entries.url,

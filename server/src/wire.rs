@@ -127,12 +127,18 @@ pub struct InboxEntry {
     entry: Entry,
     read: bool,
     inbox_handle: String,
+    revision: i32,
+    seen_revision: i32,
+    updated_at: Option<String>,
 }
 
 impl InboxEntry {
     pub fn new(entry: inbox_entry::Model, with_content: bool) -> Self {
         Self {
             read: entry.read,
+            revision: entry.revision,
+            seen_revision: entry.seen_revision,
+            updated_at: entry.updated_at.map(iso),
             inbox_handle: entry.inbox_handle,
             entry: wire_entry!(entry, with_content),
         }

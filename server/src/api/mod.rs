@@ -63,6 +63,7 @@ pub fn router(auth: Arc<Auth>) -> Router<AppState> {
                 .post(entries::timeline)
                 .delete(entries::delete_inbox_entry),
         )
+        .route("/entries/inbox/seen", post(entries::seen_inbox_revision))
         .route("/entries/stream", post(entries::stream))
         .route(
             "/entries/transcription",

@@ -57,6 +57,8 @@
   "feed_view_type.pictures": "图片",
   "feed_view_type.social_media": "社交媒体",
   "feed_view_type.videos": "视频",
+  "inbox.edited": "更新于",
+  "inbox.updated": "有更新",
   "modal.discard_changes.message": "你的更改尚未保存。",
   "modal.discard_changes.title": "放弃更改？",
   "ok": "好",

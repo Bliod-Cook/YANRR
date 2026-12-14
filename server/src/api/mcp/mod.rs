@@ -2,6 +2,7 @@
 //! reached with a bearer token the user issued. Only the token authenticates, never a session cookie, and what it
 //! may do decides which tools there are.
 
+mod articles;
 pub(super) mod history;
 pub(super) mod tokens;
 mod tools;
@@ -26,7 +27,7 @@ use rmcp::{
     },
 };
 
-use self::tokens::{Principal, Scope};
+use self::tokens::{Permission, Principal, Scope};
 use super::error::{ApiError, ApiResult, ExceptionCode};
 use crate::AppState;
 
@@ -61,6 +62,11 @@ pub fn router(state: &AppState) -> Router<AppState> {
     );
     Router::new()
         .route_service("/api/mcp", service)
+        .route("/api/inboxes/entries", axum::routing::post(articles::post))
+        .route(
+            "/api/inboxes/entries/{id}",
+            axum::routing::get(articles::get).patch(articles::patch),
+        )
         .route_layer(middleware::from_fn_with_state(state.clone(), authenticate))
 }
 
@@ -112,17 +118,18 @@ fn principal_of(context: &RequestContext<RoleServer>) -> Result<&Principal, Erro
 enum Need {
     /// Any of these scopes.
     Scope(&'static [Scope]),
-    /// An inbox to add entries to.
-    Inbox,
+    Entries,
+    Inbox(Option<Permission>),
 }
 
 fn need_of(tool: &str) -> Option<Need> {
-    const ENTRIES: &[Scope] = &[Scope::Entries, Scope::Inboxes];
     match tool {
         "list_feeds" => Some(Need::Scope(&[Scope::Feeds])),
-        "list_entries" | "search_entries" | "get_entry" => Some(Need::Scope(ENTRIES)),
+        "list_entries" | "search_entries" | "get_entry" => Some(Need::Entries),
         "list_recent_reads" => Some(Need::Scope(&[Scope::History])),
-        "add_to_inbox" => Some(Need::Inbox),
+        "list_inboxes" => Some(Need::Inbox(None)),
+        "add_to_inbox" => Some(Need::Inbox(Some(Permission::Add))),
+        "update_inbox_entry" => Some(Need::Inbox(Some(Permission::Edit))),
         _ => None,
     }
 }
@@ -139,8 +146,17 @@ fn refusal(principal: &Principal, need: Need) -> Option<String> {
         Need::Scope(scopes) if !scopes.iter().any(|scope| principal.scopes.contains(scope)) => {
             Some(lacks(scopes))
         }
-        Need::Inbox if principal.inboxes.is_empty() => {
-            Some("The token may add entries to no inbox".into())
+        Need::Entries
+            if !principal.scopes.contains(&Scope::Entries)
+                && principal.handles(Permission::Read).next().is_none() =>
+        {
+            Some("The token needs entries:read or a readable inbox".into())
+        }
+        Need::Inbox(None) if principal.inbox_permissions.is_empty() => {
+            Some("No inbox permissions".into())
+        }
+        Need::Inbox(Some(permission)) if principal.handles(permission).next().is_none() => {
+            Some("Missing inbox permission".into())
         }
         _ => None,
     }
@@ -165,8 +181,8 @@ impl Server {
     router = self.tools,
     name = "yanrr",
     instructions = "The user's RSS reader: the feeds they follow, their entries and those of their inboxes, a search \
-        of them, what the user opened lately, and the inboxes the token may add entries to, such as notes or digests \
-        written for the user. Pass a page's nextCursor back for the next one."
+        of them, what the user opened lately, and inboxes with individual read, add and edit permissions. List them with list_inboxes. \
+        Pass a page's nextCursor back for the next one."
 )]
 impl ServerHandler for Server {
     async fn list_tools(

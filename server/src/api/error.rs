@@ -25,6 +25,7 @@ pub enum ExceptionCode {
     FeedFetchError = 2003,
     FeedParseError = 2004,
     EntryNoFound = 3000,
+    RevisionConflict = 3001,
     SettingInvalidTab = 7001,
     SettingPayloadInvalid = 7002,
     InboxNotFound = 10000,
@@ -54,7 +55,7 @@ impl ExceptionCode {
             Self::AuthError => StatusCode::UNAUTHORIZED,
             // A feature left unconfigured is how the server was deployed, not a failure.
             Self::InboxPermissionDenied | Self::MissingConfiguration => StatusCode::FORBIDDEN,
-            Self::ActionRulesConflict => StatusCode::CONFLICT,
+            Self::RevisionConflict | Self::ActionRulesConflict => StatusCode::CONFLICT,
             Self::InternalError => StatusCode::INTERNAL_SERVER_ERROR,
         }
     }

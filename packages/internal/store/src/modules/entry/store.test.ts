@@ -113,6 +113,29 @@ describe("entrySyncServices.fetchEntries", () => {
     } as unknown as FollowAPI)
   })
 
+  it("overwrites stale inbox previews and ignores a late older revision", async () => {
+    const { entries, feeds } = createCollectionResponseItem(1)
+    const load = async (revision: number, title: string, content?: string) => {
+      inboxListEntriesMock.mockResolvedValueOnce({
+        data: [
+          {
+            feeds: { ...feeds, id: "news", type: "inbox" },
+            entries: { ...entries, revision, seenRevision: 1, title, content },
+            read: true,
+          },
+        ],
+      })
+      await entrySyncServices.fetchEntries({ inboxId: "news" })
+    }
+    await load(1, "Original", "Old")
+    await load(2, "Edited")
+    const entry = () => useEntryStore.getState().data[entries.id]!
+    expect(entry().content).toBeFalsy()
+    await load(1, "Original", "Old")
+    expect(entry().title).toBe("Edited")
+    expect(entry().content).toBeFalsy()
+  })
+
   it("social content survives a page load", async () => {
     const item = createCollectionResponseItem(1)
     const entries = { ...item.entries, content: "<p>live</p>" }

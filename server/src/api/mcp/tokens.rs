@@ -1,6 +1,6 @@
 //! The bearer tokens of the MCP server, which users issue, change and revoke.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use axum::{Json, extract::State};
 use chrono::{TimeDelta, Utc};
@@ -36,19 +36,16 @@ pub enum Scope {
     Feeds,
     /// Entries of the feeds the user follows or starred.
     Entries,
-    /// Entries of all the user's inboxes.
-    Inboxes,
     History,
 }
 
 impl Scope {
-    const ALL: [Self; 4] = [Self::Feeds, Self::Entries, Self::Inboxes, Self::History];
+    const ALL: [Self; 3] = [Self::Feeds, Self::Entries, Self::History];
 
     pub fn name(self) -> &'static str {
         match self {
             Self::Feeds => "feeds:read",
             Self::Entries => "entries:read",
-            Self::Inboxes => "inboxes:read",
             Self::History => "history:read",
         }
     }
@@ -58,6 +55,18 @@ impl Scope {
     }
 }
 
+#[derive(
+    Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord, schemars::JsonSchema,
+)]
+#[serde(rename_all = "lowercase")]
+pub enum Permission {
+    Read,
+    Add,
+    Edit,
+}
+
+type Grants = BTreeMap<String, BTreeSet<Permission>>;
+
 /// The user an MCP request acts for, and what their token lets it do.
 #[derive(Clone, Debug)]
 pub struct Principal {
@@ -65,8 +74,16 @@ pub struct Principal {
     /// The token's name, which the entries it adds carry as their author.
     pub name: String,
     pub scopes: Vec<Scope>,
-    /// The handles of the inboxes it may add entries to, in order.
-    pub inboxes: Vec<String>,
+    pub inbox_permissions: Grants,
+}
+
+impl Principal {
+    pub fn handles(&self, permission: Permission) -> impl Iterator<Item = &String> {
+        self.inbox_permissions
+            .iter()
+            .filter(move |(_, grants)| grants.contains(&permission))
+            .map(|(handle, _)| handle)
+    }
 }
 
 /// How stale a token's last use may be before a request notes it again.
@@ -83,22 +100,30 @@ fn generate() -> String {
     format!("yanrr_{hex}")
 }
 
-/// The handles of the inboxes each of the tokens `ids` may add entries to, in order.
+/// Permissions by token and inbox.
 async fn granted(
     db: &impl ConnectionTrait,
     ids: impl IntoIterator<Item = i64>,
-) -> Result<HashMap<i64, Vec<String>>, DbErr> {
+) -> Result<HashMap<i64, Grants>, DbErr> {
     let rows = mcp_token_inbox::Entity::find()
         .filter(mcp_token_inbox::Column::TokenId.is_in(ids))
         .order_by_asc(mcp_token_inbox::Column::InboxHandle)
         .all(db)
         .await?;
-    let mut granted: HashMap<i64, Vec<String>> = HashMap::new();
+    let mut granted: HashMap<i64, Grants> = HashMap::new();
     for row in rows {
+        let permissions = [
+            (Permission::Read, row.can_read),
+            (Permission::Add, row.can_add),
+            (Permission::Edit, row.can_edit),
+        ]
+        .into_iter()
+        .filter_map(|(permission, allowed)| allowed.then_some(permission))
+        .collect();
         granted
             .entry(row.token_id)
             .or_default()
-            .push(row.inbox_handle);
+            .insert(row.inbox_handle, permissions);
     }
     Ok(granted)
 }
@@ -132,7 +157,7 @@ pub(super) async fn principal(
         user_id: row.user_id,
         name: row.name,
         scopes: scopes.collect(),
-        inboxes: inboxes.unwrap_or_default(),
+        inbox_permissions: inboxes.unwrap_or_default(),
     }))
 }
 
@@ -143,18 +168,18 @@ struct Issued {
     id: String,
     name: String,
     scopes: Vec<String>,
-    inboxes: Vec<String>,
+    inbox_permissions: Grants,
     created_at: String,
     last_used_at: Option<String>,
 }
 
 impl Issued {
-    fn new(row: mcp_token::Model, inboxes: Vec<String>) -> Self {
+    fn new(row: mcp_token::Model, inbox_permissions: Grants) -> Self {
         Self {
             id: row.id.to_string(),
             name: row.name,
             scopes: row.scopes,
-            inboxes,
+            inbox_permissions,
             created_at: iso(row.created_at),
             last_used_at: row.last_used_at.map(iso),
         }
@@ -182,11 +207,11 @@ pub async fn list(State(state): State<AppState>, user: AuthUser) -> ApiResult<Js
 
 /// What a token may do, as its owner asks for it.
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Permissions {
     scopes: Vec<String>,
-    /// Handles of the owner's inboxes it may add entries to.
     #[serde(default)]
-    inboxes: Vec<String>,
+    inbox_permissions: Grants,
 }
 
 impl Permissions {
@@ -196,7 +221,7 @@ impl Permissions {
         self,
         db: &impl ConnectionTrait,
         user_id: &str,
-    ) -> ApiResult<(Vec<String>, Vec<String>)> {
+    ) -> ApiResult<(Vec<String>, Grants)> {
         let mut scopes = self
             .scopes
             .iter()
@@ -207,9 +232,15 @@ impl Permissions {
             .collect::<ApiResult<Vec<_>>>()?;
         scopes.sort();
         scopes.dedup();
-        let mut inboxes = self.inboxes;
-        inboxes.sort();
-        inboxes.dedup();
+        let mut inboxes = self.inbox_permissions;
+        inboxes.retain(|_, permissions| !permissions.is_empty());
+        for permissions in inboxes.values() {
+            if permissions.contains(&Permission::Edit) && !permissions.contains(&Permission::Read) {
+                return Err(ApiError::validation(
+                    "Editing requires read permission".into(),
+                ));
+            }
+        }
         if scopes.is_empty() && inboxes.is_empty() {
             return Err(ApiError::validation(
                 "A token needs a scope or an inbox".into(),
@@ -217,7 +248,7 @@ impl Permissions {
         }
         let owned = inbox::Entity::find()
             .filter(inbox::Column::UserId.eq(user_id))
-            .filter(inbox::Column::Handle.is_in(inboxes.clone()))
+            .filter(inbox::Column::Handle.is_in(inboxes.keys().cloned()))
             .count(db)
             .await?;
         if owned != inboxes.len() as u64 {
@@ -228,12 +259,16 @@ impl Permissions {
     }
 }
 
-/// Lets token `id` add entries to `inboxes` as well.
-async fn grant(db: &impl ConnectionTrait, id: i64, inboxes: &[String]) -> Result<(), DbErr> {
-    let rows = inboxes.iter().map(|handle| mcp_token_inbox::ActiveModel {
-        token_id: Set(id),
-        inbox_handle: Set(handle.clone()),
-    });
+async fn grant(db: &impl ConnectionTrait, id: i64, inboxes: &Grants) -> Result<(), DbErr> {
+    let rows = inboxes
+        .iter()
+        .map(|(handle, permissions)| mcp_token_inbox::ActiveModel {
+            token_id: Set(id),
+            inbox_handle: Set(handle.clone()),
+            can_read: Set(permissions.contains(&Permission::Read)),
+            can_add: Set(permissions.contains(&Permission::Add)),
+            can_edit: Set(permissions.contains(&Permission::Edit)),
+        });
     mcp_token_inbox::Entity::insert_many(rows)
         .exec_without_returning(db)
         .await?;

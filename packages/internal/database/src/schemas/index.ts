@@ -74,6 +74,9 @@ export const entriesTable = sqliteTable("entries", {
   feedId: text("feed_id"),
 
   inboxHandle: text("inbox_handle"),
+  revision: integer("revision"),
+  seenRevision: integer("seen_revision"),
+  updatedAt: integer("updated_at", { mode: "timestamp_ms" }),
   read: integer("read", { mode: "boolean" }),
   settings: text("settings", { mode: "json" }).$type<EntrySettings>(),
 })

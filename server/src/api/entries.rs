@@ -653,6 +653,7 @@ pub struct StreamBody {
 
 /// The text of a feed or inbox entry.
 pub(super) struct EntryText {
+    pub revision: Option<i32>,
     pub id: i64,
     pub title: Option<String>,
     pub url: Option<String>,
@@ -663,6 +664,7 @@ pub(super) struct EntryText {
 impl From<entry::Model> for EntryText {
     fn from(entry: entry::Model) -> Self {
         Self {
+            revision: None,
             id: entry.id,
             title: entry.title,
             url: entry.url,
@@ -675,6 +677,7 @@ impl From<entry::Model> for EntryText {
 impl From<inbox_entry::Model> for EntryText {
     fn from(entry: inbox_entry::Model) -> Self {
         Self {
+            revision: Some(entry.revision),
             id: entry.id,
             title: entry.title,
             url: entry.url,
@@ -729,7 +732,10 @@ pub async fn stream(
         .await?
         .into_iter()
         .filter_map(|entry| {
-            let line = json!({ "id": entry.id.to_string(), "content": entry.content? });
+            let mut line = json!({ "id": entry.id.to_string(), "content": entry.content? });
+            if let Some(revision) = entry.revision {
+                line["revision"] = revision.into();
+            }
             Some(line.to_string() + "\n")
         })
         .collect();
@@ -789,6 +795,49 @@ pub async fn get_inbox_entry(
 #[serde(rename_all = "camelCase")]
 pub struct DeleteInboxEntryBody {
     entry_id: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SeenRevision {
+    entry_id: String,
+    revision: i32,
+}
+
+/// A slow reader may acknowledge an older version, but never dismiss a later edit.
+pub async fn seen_inbox_revision(
+    State(state): State<AppState>,
+    user: AuthUser,
+    ApiJson(body): ApiJson<SeenRevision>,
+) -> ApiResult<Json<Value>> {
+    let id = id::parse(&body.entry_id).ok_or_else(ApiError::entry_not_found)?;
+    let txn = state.db.begin().await?;
+    let sql = format!(
+        "UPDATE inbox_entries SET seen_revision = $3
+        WHERE id IN (SELECT e.id {INBOX_TIMELINE} WHERE e.id = $2)
+        AND seen_revision < $3 AND revision >= $3 RETURNING inbox_handle"
+    );
+    let statement = Statement::from_sql_and_values(
+        DbBackend::Postgres,
+        sql,
+        [user.id.clone().into(), id.into(), body.revision.into()],
+    );
+    if let Some(row) = txn.query_one_raw(statement).await? {
+        let handle: String = row.try_get("", "inbox_handle")?;
+        sync::record(
+            &txn,
+            vec![Action {
+                user_id: user.id,
+                model: "inbox_entry",
+                model_id: Some(body.entry_id),
+                action: "U",
+                data: json!({"inboxId":handle,"seenRevision":body.revision}),
+            }],
+        )
+        .await?;
+    }
+    txn.commit().await?;
+    Ok(super::response::done())
 }
 
 /// `DELETE /entries/inbox`

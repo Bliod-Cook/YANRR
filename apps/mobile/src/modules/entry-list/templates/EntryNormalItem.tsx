@@ -55,6 +55,7 @@ export const EntryNormalItem = memo(
       id: state.id,
       feedId: state.feedId,
       inboxHandle: state.inboxHandle,
+      hasUpdate: (state.revision ?? 1) > (state.seenRevision ?? 1),
       authorUrl: state.authorUrl,
       attachments: state.attachments,
       read: state.read,
@@ -140,6 +141,11 @@ export const EntryNormalItem = memo(
                   <Text className="text-xs font-medium text-tertiary-label">·</Text>
                 </>
               ) : null}
+              {entry.hasUpdate && entry.read && (
+                <Text className="text-xs font-medium text-blue">
+                  {t("inbox.updated", { ns: "common" })}
+                </Text>
+              )}
               <RelativeDateTime
                 date={entry.publishedAt}
                 className="text-xs font-medium text-tertiary-label"

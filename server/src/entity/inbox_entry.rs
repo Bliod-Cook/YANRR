@@ -22,6 +22,9 @@ pub struct Model {
     pub read: bool,
     pub published_at: DateTimeUtc,
     pub inserted_at: DateTimeUtc,
+    pub revision: i32,
+    pub seen_revision: i32,
+    pub updated_at: Option<DateTimeUtc>,
 }
 
 #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]

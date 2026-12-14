@@ -56,6 +56,7 @@ const entrySelector = (state: EntryModel) => {
     firstAudio,
     firstMedia,
     firstPhotoUrl,
+    hasUpdate: (state.revision ?? 1) > (state.seenRevision ?? 1),
     inboxId: inboxHandle,
     language,
     publishedAt,
@@ -70,6 +71,7 @@ export function ListItem({
 }: UniversalItemProps & {
   simple?: boolean
 }) {
+  const { t } = useTranslation("common")
   const isMobile = useMobile()
   const entry = useEntry(entryId, entrySelector)
 
@@ -211,6 +213,9 @@ export function ListItem({
             />
           </EllipsisHorizontalTextWithTooltip>
           <span className="shrink-0">·</span>
+          {entry.hasUpdate && isRead && (
+            <span className="shrink-0 font-medium text-blue">{t("inbox.updated")}</span>
+          )}
           <span className="shrink-0">{!!displayTime && <RelativeTime date={displayTime} />}</span>
         </div>
         <div

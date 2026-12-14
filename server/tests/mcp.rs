@@ -9,7 +9,7 @@ use sea_orm::{ConnectionTrait, DbBackend, Statement};
 use serde_json::{Value, json};
 use yanrr::{fetch, search};
 
-const ALL_SCOPES: [&str; 4] = ["feeds:read", "entries:read", "inboxes:read", "history:read"];
+const ALL_SCOPES: [&str; 3] = ["feeds:read", "entries:read", "history:read"];
 
 async fn enabled() -> TestApp {
     TestApp::spawn_with(|config| config.mcp.enabled = true).await
@@ -17,12 +17,12 @@ async fn enabled() -> TestApp {
 
 /// Issues a token with `scopes` to the signed-in user.
 async fn issue(app: &TestApp, scopes: &[&str]) -> String {
-    issue_with_inboxes(app, scopes, &[]).await.0
+    issue_with_inboxes(app, scopes, json!({})).await.0
 }
 
-/// Issues a token named Agent with `scopes` that may add entries to `inboxes`; answers it and its id.
-async fn issue_with_inboxes(app: &TestApp, scopes: &[&str], inboxes: &[&str]) -> (String, String) {
-    let body = json!({ "name": "Agent", "scopes": scopes, "inboxes": inboxes });
+/// Issues a token named Agent with `scopes` and per-inbox grants; answers it and its id.
+async fn issue_with_inboxes(app: &TestApp, scopes: &[&str], inboxes: Value) -> (String, String) {
+    let body = json!({ "name": "Agent", "scopes": scopes, "inboxPermissions": inboxes });
     let issued = json(app.post("/api/mcp/tokens", body).await).await["data"].clone();
     let token = issued["token"].as_str().unwrap().to_string();
     (token, issued["id"].as_str().unwrap().to_string())
@@ -268,30 +268,38 @@ async fn token_permissions_change_after_issue() {
     app.sign_up("alice@example.com").await;
     create_inbox(&app, "digest").await;
     create_inbox(&app, "news").await;
-    let (token, id) = issue_with_inboxes(&app, &[], &["digest", "digest"]).await;
+    let (token, id) = issue_with_inboxes(&app, &[], json!({"digest":["add","add"]})).await;
 
     let listed = tokens(&app).await;
     assert_eq!(listed[0]["scopes"], json!([]));
-    assert_eq!(listed[0]["inboxes"], json!(["digest"]));
-    assert_eq!(tool_names(&app, &token).await, ["add_to_inbox"]);
+    assert_eq!(listed[0]["inboxPermissions"], json!({"digest":["add"]}));
+    assert_eq!(
+        sorted_tool_names(&app, &token).await,
+        ["add_to_inbox", "list_inboxes"]
+    );
 
-    let change = json!({ "id": id, "scopes": ["feeds:read"], "inboxes": ["news", "digest"] });
+    let change = json!({ "id": id, "scopes": ["feeds:read"], "inboxPermissions": {"news":["add"], "digest":["add"]} });
     assert_eq!(app.put("/api/mcp/tokens", change).await.status(), 200);
     let listed = tokens(&app).await;
     assert_eq!(listed[0]["scopes"], json!(["feeds:read"]));
-    assert_eq!(listed[0]["inboxes"], json!(["digest", "news"]));
+    assert_eq!(
+        listed[0]["inboxPermissions"],
+        json!({"digest":["add"],"news":["add"]})
+    );
     assert_eq!(
         sorted_tool_names(&app, &token).await,
-        ["add_to_inbox", "list_feeds"]
+        ["add_to_inbox", "list_feeds", "list_inboxes"]
     );
 
-    let foreign = json!({ "name": "Agent", "scopes": [], "inboxes": ["bobs"] });
+    let foreign = json!({ "name": "Agent", "scopes": [], "inboxPermissions": {"bobs":["read"]} });
     assert_error(app.post("/api/mcp/tokens", foreign).await, 400, 4).await;
     let invalid = [
-        json!({ "id": id, "scopes": [], "inboxes": [] }),
-        json!({ "id": id, "scopes": [], "inboxes": ["bobs"] }),
-        json!({ "id": id, "scopes": [], "inboxes": ["nobody"] }),
+        json!({ "id": id, "scopes": [], "inboxPermissions": {} }),
+        json!({ "id": id, "scopes": [], "inboxPermissions": {"bobs":["read"]} }),
+        json!({ "id": id, "scopes": [], "inboxPermissions": {"nobody":["add"]} }),
         json!({ "id": id, "scopes": ["feeds:write"] }),
+        json!({ "id": id, "scopes": ["inboxes:read"] }),
+        json!({ "id": id, "scopes": [], "inboxPermissions": {"news":["edit"]} }),
     ];
     for body in invalid {
         assert_error(app.put("/api/mcp/tokens", body).await, 400, 4).await;
@@ -300,15 +308,18 @@ async fn token_permissions_change_after_issue() {
     // Deleting an inbox takes it from the tokens that could add to it.
     app.delete("/api/inboxes", json!({ "handle": "news" }))
         .await;
-    assert_eq!(tokens(&app).await[0]["inboxes"], json!(["digest"]));
+    assert_eq!(
+        tokens(&app).await[0]["inboxPermissions"],
+        json!({"digest":["add"]})
+    );
 
     // Someone else can not change it.
     sign_in(&app, "bob@example.com").await;
-    let theirs = json!({ "id": id, "scopes": ALL_SCOPES, "inboxes": [] });
+    let theirs = json!({ "id": id, "scopes": ALL_SCOPES, "inboxPermissions": {} });
     assert_error(app.put("/api/mcp/tokens", theirs).await, 404, 6).await;
     assert_eq!(
         sorted_tool_names(&app, &token).await,
-        ["add_to_inbox", "list_feeds"]
+        ["add_to_inbox", "list_feeds", "list_inboxes"]
     );
 }
 
@@ -339,14 +350,23 @@ async fn tokens_that_read_inboxes_see_inbox_entries_among_the_others() {
     deliver(&app, &news, old).await;
     search::index_pending(&app.state).await.unwrap();
     let feeds_only = issue(&app, &["entries:read"]).await;
-    let inboxes_only = issue(&app, &["inboxes:read"]).await;
-    let both = issue(&app, &["entries:read", "inboxes:read"]).await;
+    let inboxes_only = issue_with_inboxes(&app, &[], json!({"news":["read"]}))
+        .await
+        .0;
+    let both = issue_with_inboxes(&app, &["entries:read"], json!({"news":["read"]}))
+        .await
+        .0;
     let list =
         async |token: &str, arguments: Value| content(&app, token, "list_entries", arguments).await;
 
     assert_eq!(
         sorted_tool_names(&app, &inboxes_only).await,
-        ["get_entry", "list_entries", "search_entries"]
+        [
+            "get_entry",
+            "list_entries",
+            "list_inboxes",
+            "search_entries"
+        ]
     );
     assert_eq!(titles(&list(&feeds_only, json!({})).await), ["Feed post"]);
     assert_eq!(
@@ -403,7 +423,7 @@ async fn agents_add_entries_to_the_inboxes_their_token_may() {
     app.sign_up("alice@example.com").await;
     create_inbox(&app, "digest").await;
     create_inbox(&app, "news").await;
-    let (digest_only, _) = issue_with_inboxes(&app, &[], &["digest"]).await;
+    let (digest_only, _) = issue_with_inboxes(&app, &[], json!({"digest":["add"]})).await;
     let inbox = async |handle: &str| {
         let listed = app
             .post("/api/entries/inbox", json!({ "inboxId": handle }))
@@ -418,7 +438,7 @@ async fn agents_add_entries_to_the_inboxes_their_token_may() {
         "url": "https://example.com/digest",
     });
     let added = content(&app, &digest_only, "add_to_inbox", arguments).await;
-    assert_eq!(added, json!({ "inbox": "digest" }));
+    assert_eq!(added["inbox"], "digest");
 
     let listed = inbox("digest").await;
     let entry = &listed[0]["entries"];
@@ -428,6 +448,7 @@ async fn agents_add_entries_to_the_inboxes_their_token_may() {
     // The token's name tells which agent wrote it.
     assert_eq!(entry["author"], "Agent");
     let id = entry["id"].as_str().unwrap();
+    assert_eq!(added["entryId"], id);
     let detail = json(app.get(&format!("/api/entries/inbox?id={id}")).await).await;
     let html = detail["data"]["entries"]["content"].as_str().unwrap();
     assert!(html.contains("<strong>this</strong>"), "{html}");
@@ -441,7 +462,7 @@ async fn agents_add_entries_to_the_inboxes_their_token_may() {
     assert_eq!(inbox("news").await, json!([]));
 
     // A token that may add to more than one inbox names it.
-    let (both, _) = issue_with_inboxes(&app, &[], &["digest", "news"]).await;
+    let (both, _) = issue_with_inboxes(&app, &[], json!({"digest":["add"],"news":["add"]})).await;
     let unnamed = call(&app, &both, "add_to_inbox", json!({ "title": "News" })).await;
     assert_eq!(unnamed["isError"], true);
     let reason = unnamed["content"][0]["text"].as_str().unwrap();
@@ -758,4 +779,116 @@ async fn opened_entries_are_listed_latest_first() {
     let theirs = issue(&app, &ALL_SCOPES).await;
     let listed = content(&app, &theirs, "list_recent_reads", json!({})).await;
     assert_eq!(listed["entries"], json!([]));
+}
+
+#[tokio::test]
+async fn inbox_permissions_isolate_readers_and_allow_shared_edits() {
+    let app = enabled().await;
+    app.sign_up("editor@example.com").await;
+    let private = create_inbox(&app, "private").await;
+    create_inbox(&app, "digest").await;
+    deliver(
+        &app,
+        &private,
+        json!({"guid":"p","title":"Private newsletter","publishedAt":"2026-01-01T00:00:00Z"}),
+    )
+    .await;
+    let grant = async |permissions: Value| {
+        let body = json!({"name":"Agent","scopes":[],"inboxPermissions": permissions});
+        json(app.post("/api/mcp/tokens", body).await).await["data"]["token"]
+            .as_str()
+            .unwrap()
+            .to_string()
+    };
+    let writer = grant(json!({"digest":["add"]})).await;
+    let editor = grant(json!({"digest":["read","edit"]})).await;
+    let boxes = content(&app, &editor, "list_inboxes", json!({})).await;
+    assert_eq!(
+        boxes["inboxes"],
+        json!([{"handle":"digest","title":null,"permissions":["read","edit"]}])
+    );
+    let entry = content(
+        &app,
+        &writer,
+        "add_to_inbox",
+        json!({"title":"Daily newsletter","content":"First draft"}),
+    )
+    .await;
+    let id = &entry["entryId"];
+    assert_eq!(entry["revision"], 1);
+    let path = format!("{}/api/inboxes/entries/{}", app.url, id.as_str().unwrap());
+    let client = reqwest::Client::new();
+    assert!(
+        !client
+            .get(&path)
+            .bearer_auth(&writer)
+            .send()
+            .await
+            .unwrap()
+            .status()
+            .is_success()
+    );
+    let secret_id = entry_id(&app, "Private newsletter").await;
+    let hidden = call(&app, &editor, "get_entry", json!({"id":secret_id})).await;
+    assert_eq!(hidden["isError"], true);
+    assert_eq!(
+        call(&app, &editor, "list_entries", json!({"inbox":"private"})).await["isError"],
+        true
+    );
+    assert_eq!(
+        titles(&content(&app, &editor, "list_entries", json!({})).await),
+        ["Daily newsletter"]
+    );
+    search::index_pending(&app.state).await.unwrap();
+    assert_eq!(
+        titles(
+            &content(
+                &app,
+                &editor,
+                "search_entries",
+                json!({"query":"newsletter"})
+            )
+            .await
+        ),
+        ["Daily newsletter"]
+    );
+    let edit = json!({"entryId":id,"revision":1,"content":"**Published**"});
+    assert_eq!(
+        content(&app, &editor, "update_inbox_entry", edit).await["revision"],
+        2
+    );
+    let patch = async |token: &str, version: u32| {
+        client
+            .patch(&path)
+            .bearer_auth(token)
+            .json(&json!({"revision":version,"title":"Final"}))
+            .send()
+            .await
+            .unwrap()
+    };
+    assert!(!patch(&writer, 2).await.status().is_success());
+    assert_eq!(patch(&editor, 1).await.status(), 409);
+    assert_eq!(patch(&editor, 2).await.status(), 200);
+    let updated = json(client.get(&path).bearer_auth(&editor).send().await.unwrap()).await;
+    assert_eq!(updated["data"]["revision"], 3);
+    assert_eq!(updated["data"]["title"], "Final");
+    assert!(
+        updated["data"]["content"]
+            .as_str()
+            .unwrap()
+            .contains("<strong>Published</strong>")
+    );
+    assert!(updated["data"].get("secret").is_none());
+    let detail = format!("/api/entries/inbox?id={}", id.as_str().unwrap());
+    let current = json(app.get(&detail).await).await;
+    assert_eq!(current["data"]["entries"]["seenRevision"], 1);
+    let seen = json!({"entryId":id,"revision":2});
+    assert_eq!(
+        app.post("/api/entries/inbox/seen", seen).await.status(),
+        200
+    );
+    assert_eq!(
+        json(app.get(&detail).await).await["data"]["entries"]["seenRevision"],
+        2
+    );
 }

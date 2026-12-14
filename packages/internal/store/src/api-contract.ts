@@ -90,13 +90,13 @@ export type Transcription =
     }
 
 /** What an MCP token lets an agent read */
-export type McpScope = "feeds:read" | "entries:read" | "inboxes:read" | "history:read"
+export type McpScope = "feeds:read" | "entries:read" | "history:read"
 
-/** What an MCP token lets an agent do, which needs at least one scope or inbox */
+export type InboxPermission = "read" | "add" | "edit"
+
 export interface McpPermissions {
   scopes: McpScope[]
-  /** Handles of the inboxes it may add entries to */
-  inboxes: string[]
+  inboxPermissions: Record<string, InboxPermission[]>
 }
 
 /** An MCP token, as its owner sees it after it was issued */
@@ -155,6 +155,8 @@ const ownRoutesOf = (client: FollowClient) => ({
     /** The image proxy signed-in apps may load images through; `null` without one */
     get: () => client.request<StructuredSuccessResponse<ImageProxy | null>>("/image-proxy"),
   },
+  seenInboxRevision: (body: { entryId: string; revision: number }) =>
+    client.request<Done>("/entries/inbox/seen", { method: "POST", body }),
   readingHistory: {
     /** The user opened the entry, which agents then list among their recent reads */
     opened: (body: { entryId: string }) =>

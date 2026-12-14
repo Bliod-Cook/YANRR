@@ -22,16 +22,14 @@ use sea_orm::{
 use serde::{Deserialize, Serialize};
 
 use super::{
-    super::{
-        entries::{self, INBOX_TIMELINE, Params, SEARCH_TIME, TIMELINE},
-        inboxes::{NewEntry, deliver},
-    },
-    Server, VISIBLE, lacks, principal,
-    tokens::{Principal, Scope},
+    super::entries::{self, INBOX_TIMELINE, Params, SEARCH_TIME, TIMELINE},
+    Server, VISIBLE,
+    articles::{self, AddToInbox, Saved, UpdateInboxEntry},
+    lacks, principal,
+    tokens::{Permission, Principal, Scope},
 };
 use crate::{
     entity::{inbox, subscription},
-    fetch::{language, parse},
     html, id,
     rules::Rules,
     search::{self, Within},
@@ -124,6 +122,8 @@ struct Feeds {
 #[serde(rename_all = "camelCase")]
 struct Summary {
     id: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    revision: Option<i32>,
     /// None for an inbox entry.
     feed_id: Option<String>,
     /// The handle of its inbox; none for a feed entry.
@@ -241,31 +241,16 @@ struct ListRecentReads {
     cursor: Option<String>,
 }
 
-#[derive(Deserialize, JsonSchema)]
-struct AddToInbox {
-    /// The entry's title.
-    title: String,
-    /// The entry's text, in Markdown.
-    content: Option<String>,
-    /// The web page it is about.
-    url: Option<String>,
-    /// The handle of the inbox to add it to; needed when the token may add to more than one.
-    inbox: Option<String>,
+#[derive(Serialize, JsonSchema)]
+struct InboxAccess {
+    handle: String,
+    title: Option<String>,
+    permissions: std::collections::BTreeSet<Permission>,
 }
 
 #[derive(Serialize, JsonSchema)]
-struct Added {
-    /// The handle of the inbox it was added to.
-    inbox: String,
-}
-
-/// `markdown` as HTML, with GitHub's tables and strikethrough.
-fn markdown_to_html(markdown: &str) -> String {
-    use pulldown_cmark::{Options, Parser, html::push_html};
-    let options = Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH;
-    let mut html = String::new();
-    push_html(&mut html, Parser::new_ext(markdown, options));
-    html
+struct Inboxes {
+    inboxes: Vec<InboxAccess>,
 }
 
 /// Where a listing newest first goes on: after the entry `id` at `time`. Microseconds, as the database keeps them,
@@ -378,6 +363,7 @@ async fn shown(
                 rewritten: settings.is_some_and(|s| s.rewrite_rules.is_some()),
                 summary: Summary {
                     id: entry.id.to_string(),
+                    revision: None,
                     feed_id: Some(entry.feed_id.to_string()),
                     inbox: None,
                     feed_title,
@@ -419,6 +405,7 @@ async fn inboxed(
                 rewritten: false,
                 summary: Summary {
                     id: entry.id.to_string(),
+                    revision: Some(entry.revision),
                     feed_id: None,
                     inbox: Some(inbox.handle),
                     feed_title: inbox.title,
@@ -437,18 +424,17 @@ async fn inboxed(
         .collect()
 }
 
-/// Whose entries a token may read: those of feeds with `entries:read`, those of inboxes with `inboxes:read`.
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 struct Reads {
     feeds: bool,
-    inboxes: bool,
+    inboxes: Vec<String>,
 }
 
 impl Reads {
     fn of(principal: &Principal) -> Self {
         Self {
             feeds: principal.scopes.contains(&Scope::Entries),
-            inboxes: principal.scopes.contains(&Scope::Inboxes),
+            inboxes: principal.handles(Permission::Read).cloned().collect(),
         }
     }
 }
@@ -457,7 +443,7 @@ impl Reads {
 async fn readable_among(
     db: &DatabaseConnection,
     user_id: &str,
-    reads: Reads,
+    reads: &Reads,
     ids: Vec<i64>,
     content: bool,
 ) -> Result<Vec<Shown>, DbErr> {
@@ -473,9 +459,13 @@ async fn readable_among(
         );
         found = shown(db, user_id, &clauses, "e.published_at", params, content).await?;
     }
-    if reads.inboxes {
+    if !reads.inboxes.is_empty() {
         let mut params = Params(vec![user_id.into()]);
-        let clauses = format!("WHERE e.id = ANY({})", params.bind(ids));
+        let clauses = format!(
+            "WHERE e.id = ANY({}) AND e.inbox_handle = ANY({})",
+            params.bind(ids),
+            params.bind(reads.inboxes.clone())
+        );
         found.extend(inboxed(db, &clauses, params, content).await?);
     }
     Ok(found)
@@ -527,20 +517,18 @@ async fn feed_page(
 /// A page of the inbox entries `args` asks for, as [`paginated`] selects it.
 async fn inbox_page(
     db: &DatabaseConnection,
+    reads: &Reads,
     user_id: &str,
     args: &ListEntries,
     cursor: Option<&Cursor>,
     limit: u64,
 ) -> Result<Vec<Shown>, String> {
     let mut params = Params(vec![user_id.into()]);
-    let mut conditions = vec!["TRUE".to_string()];
+    let mut conditions = vec![format!(
+        "e.inbox_handle = ANY({})",
+        params.bind(reads.inboxes.clone())
+    )];
     if let Some(handle) = &args.inbox {
-        let owned = inbox::Entity::find_by_id(handle.as_str())
-            .filter(inbox::Column::UserId.eq(user_id))
-            .one(db)
-            .await
-            .map_err(internal)?;
-        owned.ok_or("The user has no such inbox")?;
         conditions.push(format!("e.inbox_handle = {}", params.bind(handle.clone())));
     }
     if args.unread_only {
@@ -573,8 +561,8 @@ impl search::Scope for Searched {
             }
             selects.push(sql);
         }
-        if self.reads.inboxes && self.feed_id.is_none() {
-            selects.push("SELECT 'i' || handle AS source FROM inboxes WHERE user_id = $1".into());
+        if !self.reads.inboxes.is_empty() && self.feed_id.is_none() {
+            selects.push(format!("SELECT 'i' || handle AS source FROM inboxes WHERE user_id = $1 AND handle = ANY({})",params.bind(self.reads.inboxes.clone())));
         }
         let sources = entries::column(db, selects.join(" UNION ALL "), params, "source").await?;
         Ok(Some(Within::Sources(sources)))
@@ -592,10 +580,13 @@ impl search::Scope for Searched {
                 "SELECT e.id {TIMELINE} WHERE e.id = ANY($2) AND s.feed_id IS NOT NULL AND b.entry_id IS NULL"
             ));
         }
-        if self.reads.inboxes {
-            selects.push(format!("SELECT e.id {INBOX_TIMELINE} WHERE e.id = ANY($2)"));
+        let mut params = Params(vec![user_id.into(), ids.to_vec().into()]);
+        if !self.reads.inboxes.is_empty() && self.feed_id.is_none() {
+            selects.push(format!(
+                "SELECT e.id {INBOX_TIMELINE} WHERE e.id = ANY($2) AND e.inbox_handle = ANY({})",
+                params.bind(self.reads.inboxes.clone())
+            ));
         }
-        let params = Params(vec![user_id.into(), ids.to_vec().into()]);
         let ids: Vec<i64> = entries::column(db, selects.join(" UNION ALL "), params, "id").await?;
         Ok(ids.into_iter().collect())
     }
@@ -634,7 +625,7 @@ impl Server {
     }
 
     /// A page of entries in short, newest first: of one feed or inbox, or of every followed feed not hidden from the
-    /// timeline and every inbox. Feed entries need the entries:read scope, inbox entries inboxes:read.
+    /// timeline and every inbox this token may read.
     #[tool(annotations(read_only_hint = true))]
     async fn list_entries(
         &self,
@@ -656,16 +647,20 @@ impl Server {
         if (feed_id.is_some() || args.starred_only) && !reads.feeds {
             return Err(lacks(&[Scope::Entries]));
         }
-        if args.inbox.is_some() && !reads.inboxes {
-            return Err(lacks(&[Scope::Inboxes]));
+        if args
+            .inbox
+            .as_ref()
+            .is_some_and(|handle| !reads.inboxes.contains(handle))
+        {
+            return Err("No such readable inbox".into());
         }
         let mut shown = Vec::new();
         if reads.feeds && args.inbox.is_none() {
             shown = feed_page(db, user_id, &args, feed_id, cursor.as_ref(), limit).await?;
         }
         // Inbox entries are never starred.
-        if reads.inboxes && feed_id.is_none() && !args.starred_only {
-            shown.extend(inbox_page(db, user_id, &args, cursor.as_ref(), limit).await?);
+        if !reads.inboxes.is_empty() && feed_id.is_none() && !args.starred_only {
+            shown.extend(inbox_page(db, &reads, user_id, &args, cursor.as_ref(), limit).await?);
         }
         shown.sort_by_key(|shown| Reverse((shown.time, shown.id)));
         let (shown, next_cursor) = page(shown, limit);
@@ -723,7 +718,7 @@ impl Server {
             .then(|| found.last().map(|found| found.id.to_string()))
             .flatten();
         let ids: Vec<i64> = found.iter().map(|found| found.id).collect();
-        let shown = readable_among(db, user_id, reads, ids, false)
+        let shown = readable_among(db, user_id, &scope.reads, ids, false)
             .await
             .map_err(internal)?;
         let mut shown: HashMap<i64, Shown> =
@@ -765,7 +760,7 @@ impl Server {
         let (db, principal) = (&self.state.db, principal(&parts));
         let id = id::parse(&args.id).ok_or(ENTRY_NOT_FOUND)?;
         let reads = Reads::of(principal);
-        let shown = readable_among(db, &principal.user_id, reads, vec![id], true)
+        let shown = readable_among(db, &principal.user_id, &reads, vec![id], true)
             .await
             .map_err(internal)?
             .pop()
@@ -812,7 +807,29 @@ impl Server {
         }))
     }
 
-    /// Adds an entry for the user to read to one of their inboxes, unread and with the token's name as its author.
+    /// Lists the inboxes granted to the token and the actions it may perform in each.
+    #[tool(annotations(read_only_hint = true))]
+    async fn list_inboxes(&self, Extension(parts): Extension<Parts>) -> ToolResult<Inboxes> {
+        let principal = principal(&parts);
+        let rows = inbox::Entity::find()
+            .filter(inbox::Column::UserId.eq(&principal.user_id))
+            .filter(inbox::Column::Handle.is_in(principal.inbox_permissions.keys().cloned()))
+            .all(&self.state.db)
+            .await
+            .map_err(internal)?;
+        let mut inboxes: Vec<_> = rows
+            .into_iter()
+            .map(|row| InboxAccess {
+                permissions: principal.inbox_permissions[&row.handle].clone(),
+                handle: row.handle,
+                title: row.title,
+            })
+            .collect();
+        inboxes.sort_by(|a, b| a.handle.cmp(&b.handle));
+        Ok(Json(Inboxes { inboxes }))
+    }
+
+    /// Adds an unread entry with this token's name as its author.
     #[tool(annotations(
         read_only_hint = false,
         destructive_hint = false,
@@ -823,42 +840,27 @@ impl Server {
         &self,
         Extension(parts): Extension<Parts>,
         Parameters(args): Parameters<AddToInbox>,
-    ) -> ToolResult<Added> {
-        let principal = principal(&parts);
-        let title = args.title.trim();
-        if title.is_empty() {
-            return Err("The title is empty".into());
-        }
-        let handle = match args.inbox {
-            Some(handle) if principal.inboxes.contains(&handle) => handle,
-            None if principal.inboxes.len() == 1 => principal.inboxes[0].clone(),
-            _ => {
-                let inboxes = principal.inboxes.join(", ");
-                return Err(format!("Name an inbox the token may add to: {inboxes}"));
-            }
-        };
-        let inbox = inbox::Entity::find_by_id(handle.as_str())
-            .one(&self.state.db)
+    ) -> ToolResult<Saved> {
+        articles::add(&self.state, principal(&parts), args)
             .await
-            .map_err(internal)?
-            .ok_or("No such inbox")?;
-        let content = args.content.as_deref().map(markdown_to_html);
-        let description = content.as_deref().and_then(parse::describe);
-        let text = [Some(title), description.as_deref()].into_iter().flatten();
-        let entry = NewEntry {
-            guid: id::next_id().to_string(),
-            published_at: Utc::now(),
-            title: Some(title.into()),
-            url: args.url,
-            language: language::detect(&text.collect::<Vec<_>>().join(" ")),
-            description,
-            content,
-            author: Some(principal.name.clone()),
-            ..Default::default()
-        };
-        deliver(&self.state, &inbox, entry)
+            .map(Json)
+            .map_err(|err| err.message)
+    }
+
+    /// Edits the specified fields on an existing inbox entry. Read its current revision first.
+    #[tool(annotations(
+        read_only_hint = false,
+        destructive_hint = true,
+        open_world_hint = false
+    ))]
+    async fn update_inbox_entry(
+        &self,
+        Extension(parts): Extension<Parts>,
+        Parameters(args): Parameters<UpdateInboxEntry>,
+    ) -> ToolResult<Saved> {
+        articles::update(&self.state, principal(&parts), args.entry_id, args.edit)
             .await
-            .map_err(|err| internal(err.message))?;
-        Ok(Json(Added { inbox: handle }))
+            .map(Json)
+            .map_err(|err| err.message)
     }
 }

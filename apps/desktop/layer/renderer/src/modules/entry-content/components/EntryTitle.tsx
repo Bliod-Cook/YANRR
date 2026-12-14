@@ -56,6 +56,7 @@ export const EntryTitle = ({ entryId, compact, containerClassName }: EntryLinkPr
         language,
         publishedAt,
         title,
+        updatedAt: state.updatedAt,
       }
     }),
   )
@@ -169,6 +170,12 @@ export const EntryTitle = ({ entryId, compact, containerClassName }: EntryLinkPr
                 <RelativeTime date={entry.publishedAt} />
               </span>
             </div>
+
+            {entry.updatedAt && (
+              <span className="text-xs tabular-nums">
+                {t("inbox.edited")} <RelativeTime date={entry.updatedAt} />
+              </span>
+            )}
 
             {entry.estimatedMins !== undefined && (
               <div className="flex items-center gap-1.5">

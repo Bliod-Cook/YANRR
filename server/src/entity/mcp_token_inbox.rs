@@ -1,6 +1,6 @@
 use sea_orm::entity::prelude::*;
 
-/// An inbox an MCP token may add entries to.
+/// A token's permissions for one inbox.
 #[derive(Clone, Debug, PartialEq, DeriveEntityModel)]
 #[sea_orm(table_name = "mcp_token_inboxes")]
 pub struct Model {
@@ -8,6 +8,9 @@ pub struct Model {
     pub token_id: i64,
     #[sea_orm(primary_key, auto_increment = false)]
     pub inbox_handle: String,
+    pub can_read: bool,
+    pub can_add: bool,
+    pub can_edit: bool,
 }
 
 #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]

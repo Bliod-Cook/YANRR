@@ -57,6 +57,8 @@
   "feed_view_type.pictures": "画像",
   "feed_view_type.social_media": "ソーシャルメディア",
   "feed_view_type.videos": "動画",
+  "inbox.edited": "更新日時",
+  "inbox.updated": "更新あり",
   "modal.discard_changes.message": "変更はまだ保存されていません。",
   "modal.discard_changes.title": "変更を破棄しますか？",
   "ok": "OK",

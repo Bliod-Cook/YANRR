@@ -36,6 +36,8 @@ type EntryId = string
 type FeedId = string
 type InboxId = string
 
+type EntryContent = { entryId: string; content: string; revision?: number }
+
 function hasNewText(id: string, update: Partial<EntryModel>) {
   const entry = getEntry(id)
   return (
@@ -161,8 +163,24 @@ class EntryActions implements Hydratable {
   }
 
   async upsertMany(entries: EntryModel[]) {
-    const changed = entries.filter((entry) => hasNewText(entry.id, entry)).map((entry) => entry.id)
+    const changed = entries
+      .filter((entry) => {
+        const current = getEntry(entry.id)
+        if (current?.revision && entry.revision) return entry.revision > current.revision
+        return hasNewText(entry.id, entry)
+      })
+      .map((entry) => entry.id)
     if (changed.length) await invalidateAI(changed)
+    entries = entries.filter((entry) => {
+      if (!entry.revision) return true
+      const current = getEntry(entry.id)
+      if (!current?.revision) return true
+      if (current.revision > entry.revision) return false
+      entry.seenRevision = Math.max(current.seenRevision ?? 1, entry.seenRevision ?? 1)
+      if (current.revision === entry.revision) entry.content ??= current.content
+      return true
+    })
+    if (!entries.length) return
     const tx = createTransaction()
     tx.store(() => {
       this.upsertManyInSession(entries)
@@ -234,12 +252,25 @@ class EntryActions implements Hydratable {
     await tx.run()
   }
 
+  async acknowledgeRevision(id: string, seenRevision: number) {
+    const entry = getEntry(id)
+    if (!entry?.revision || seenRevision <= (entry.seenRevision ?? 1)) return
+    immerSet((draft) => {
+      draft.data[id]!.seenRevision = seenRevision
+    })
+    await EntryService.patch({ id, seenRevision })
+  }
+
   /** Store the contents of several entries in one store update. */
-  async updateEntryContents(contents: { entryId: EntryId; content: string }[]) {
+  async updateEntryContents(contents: EntryContent[]) {
+    const isCurrent = ({ entryId, revision }: EntryContent) =>
+      (revision ?? 1) === (getEntry(entryId)?.revision ?? 1)
+    contents = contents.filter(isCurrent)
     const changed = contents
       .filter(({ entryId, content }) => content && hasNewText(entryId, { content }))
       .map(({ entryId }) => entryId)
     if (changed.length) await invalidateAI(changed)
+    contents = contents.filter(isCurrent)
     const tx = createTransaction()
     tx.store(() => {
       immerSet((draft) => {
@@ -518,14 +549,18 @@ class EntrySyncServices {
     const entriesInDB = new Map(cached.map((entry) => [entry.id, entry]))
     for (const entry of entries) {
       const entryInDB = entriesInDB.get(entry.id)
-      if (entryInDB) {
+      if (entryInDB && (entry.revision ?? 1) === (entryInDB.revision ?? 1)) {
         entry.content ??= entryInDB.content
         entry.readabilityContent = entryInDB.readabilityContent
         entry.readabilityUpdatedAt = entryInDB.readabilityUpdatedAt
       }
     }
 
-    await entryActions.upsertMany(entries)
+    await entryActions.upsertMany(
+      entries.filter(
+        (entry) => (entriesInDB.get(entry.id)?.revision ?? 1) <= (entry.revision ?? 1),
+      ),
+    )
 
     const { collections, entryIdsNotInCollections } = apiMorph.toCollections(res.data)
     const effectiveLimit = limit !== undefined ? Math.min(limit, 100) : 20
@@ -558,6 +593,10 @@ class EntrySyncServices {
         ? await api().entries.inbox.get({ id: entryId })
         : await api().entries.get({ id: entryId })
     const entry = apiMorph.toEntry(res.data, currentEntry)
+    if (entry?.revision) {
+      await entryActions.upsertMany([entry])
+      return getEntry(entryId)
+    }
     if (!currentEntry && entry) {
       await entryActions.upsertMany([entry])
     } else {
@@ -613,16 +652,19 @@ class EntrySyncServices {
    * would otherwise come first in every batch and keep the ones after it from ever being fetched;
    * opening it still loads it in full. Entries of a failed request are asked for again.
    */
-  private contentRequested = new Set<string>()
+  private contentRequested = new Map<string, number>()
 
   async fetchEntryContentByStream(remoteEntryIds?: string[]) {
     if (!remoteEntryIds || remoteEntryIds.length === 0) return
 
     const nextIds = remoteEntryIds
-      .filter((id) => !getEntry(id)?.content && !this.contentRequested.has(id))
+      .filter(
+        (id) =>
+          !getEntry(id)?.content && this.contentRequested.get(id) !== (getEntry(id)?.revision ?? 1),
+      )
       .slice(0, 30)
     if (nextIds.length === 0) return
-    for (const id of nextIds) this.contentRequested.add(id)
+    for (const id of nextIds) this.contentRequested.set(id, getEntry(id)?.revision ?? 1)
 
     try {
       await this.readContentStream(nextIds)
@@ -640,7 +682,7 @@ class EntrySyncServices {
 
     // The lines of one network chunk are stored together, so a batch of entries updates the
     // store, and every timeline selector over it, once per chunk instead of once per entry
-    let pending: { entryId: string; content: string }[] = []
+    let pending: EntryContent[] = []
     let flushTimer: ReturnType<typeof setTimeout> | undefined
     const writes: Promise<void>[] = []
     const flush = () => {
@@ -655,8 +697,8 @@ class EntrySyncServices {
       }
     }
 
-    await readNdjsonStream<{ id: string; content: string }>(response, (json) => {
-      pending.push({ entryId: json.id, content: json.content })
+    await readNdjsonStream<{ id: string; content: string; revision?: number }>(response, (json) => {
+      pending.push({ entryId: json.id, content: json.content, revision: json.revision })
       flushTimer ??= setTimeout(flush, 0)
     })
     clearTimeout(flushTimer)

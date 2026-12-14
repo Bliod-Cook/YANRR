@@ -11,6 +11,7 @@ import { useQuery } from "@tanstack/react-query"
 import * as WebBrowser from "expo-web-browser"
 import { atom, useAtomValue, useSetAtom } from "jotai"
 import { useCallback, useEffect, useMemo } from "react"
+import { useTranslation } from "react-i18next"
 import { View } from "react-native"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
 import { useColor } from "react-native-uikit-colors"
@@ -50,6 +51,7 @@ export const EntryDetailScreen: NavigationControllerView<{
   usePrefetchEntryDetail(entryId, isInbox)
   const entry = useEntry(entryId, (state) => ({
     title: state.title,
+    revision: state.revision,
     summary: state.settings?.summary,
     translation: state.settings?.translation,
     readability: state.settings?.readability,
@@ -60,7 +62,7 @@ export const EntryDetailScreen: NavigationControllerView<{
   const isLoggedIn = useIsLoggedIn()
   useAutoMarkAsRead(entryId, !!entry && isLoggedIn)
   const mcpEnabled = useServerConfigs()?.mcp === true
-  useRecordEntryOpened(entryId, !!entry && isLoggedIn && mcpEnabled)
+  useRecordEntryOpened(entryId, !!entry && isLoggedIn && mcpEnabled, entry?.revision)
   const insets = useSafeAreaInsets()
   const floatingPlayerBarInset = useFloatingPlayerBarInset()
   const ctxValue = useMemo(
@@ -229,8 +231,10 @@ const EntryContentWebViewWithContext = ({ entryId }: { entryId: string }) => {
   )
 }
 const EntryInfo = ({ entryId }: { entryId: string }) => {
+  const { t } = useTranslation("common")
   const entry = useEntry(entryId, (state) => ({
     publishedAt: state.publishedAt,
+    updatedAt: state.updatedAt,
     feedId: state.feedId,
   }))
   const feed = useFeedById(entry?.feedId)
@@ -255,6 +259,12 @@ const EntryInfo = ({ entryId }: { entryId: string }) => {
           className="text-xs leading-tight text-secondary-label"
         />
       </View>
+      {entry.updatedAt && (
+        <View className="flex-row items-center gap-1">
+          <Text className="text-xs text-secondary-label">{t("inbox.edited")}</Text>
+          <RelativeDateTime date={entry.updatedAt} className="text-xs text-secondary-label" />
+        </View>
+      )}
     </View>
   )
 }

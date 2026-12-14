@@ -7,8 +7,9 @@ import { SyncMetaService } from "@follow/database/services/sync-meta"
 
 import { syncApi } from "../context"
 import { collectionActions } from "../modules/collection/store"
+import { getEntry } from "../modules/entry/getter"
 import { invalidateEntriesQuery, refreshEntriesHead } from "../modules/entry/hooks"
-import { entryActions } from "../modules/entry/store"
+import { entryActions, entrySyncServices } from "../modules/entry/store"
 import { setFeedUnreadDirtyMany } from "../modules/feed/hooks"
 import { feedActions } from "../modules/feed/store"
 import { inboxActions, useInboxStore } from "../modules/inbox/store"
@@ -869,8 +870,20 @@ class SyncEngine {
   }
 
   private async applyInboxEntryAction(action: SyncAction, page: PageProgress) {
-    if (action.action !== "D" || !action.modelId || !isRecord(action.data)) return
-
+    if (!action.modelId || !isRecord(action.data)) return
+    if (action.action === "U") {
+      const { revision, seenRevision } = action.data
+      const entry = getEntry(action.modelId)
+      if (typeof revision === "number" && (entry?.revision ?? 1) < revision) {
+        if (entry) await entrySyncServices.fetchEntryDetail(action.modelId, true)
+        else await EntryService.deleteMany([action.modelId])
+      }
+      if (typeof seenRevision === "number") {
+        await entryActions.acknowledgeRevision(action.modelId, seenRevision)
+      }
+      return
+    }
+    if (action.action !== "D") return
     const data = action.data as unknown as InboxEntryActionData
     await EntryService.deleteMany([action.modelId])
     entryActions.deleteInboxEntryById(action.modelId)

@@ -210,23 +210,27 @@ pub struct NewEntry {
     pub(super) read: Option<bool>,
 }
 
+pub(super) fn extract_media(content: Option<&str>, url: Option<&str>) -> Option<Value> {
+    let base = url.and_then(|url| Url::parse(url).ok());
+    let media = html::media(content?, base.as_ref());
+    (!media.is_empty()).then(|| json!(media))
+}
+
 /// Stores `entry` in `inbox` unless the inbox has one with its guid, and tells the owner with a `timeline N`. A
 /// description or media left out are taken from the content, as for feeds.
 pub(super) async fn deliver(
     state: &AppState,
     inbox: &inbox::Model,
     entry: NewEntry,
-) -> ApiResult<()> {
+) -> ApiResult<i64> {
     let read = entry.read.unwrap_or(false);
     let content = entry.content.as_deref();
     let description = entry
         .description
         .or_else(|| content.and_then(parse::describe));
-    let media = entry.media.or_else(|| {
-        let base = entry.url.as_deref().and_then(|url| Url::parse(url).ok());
-        let media = html::media(content?, base.as_ref());
-        (!media.is_empty()).then(|| json!(media))
-    });
+    let media = entry
+        .media
+        .or_else(|| extract_media(content, entry.url.as_deref()));
     // Clients send timestamps back as cursors with millisecond precision.
     let published_at = entry.published_at.trunc_subsecs(3);
     let id = next_id();
@@ -249,6 +253,7 @@ pub(super) async fn deliver(
         read: Set(read),
         published_at: Set(published_at),
         inserted_at: Set(Utc::now().trunc_subsecs(3)),
+        ..Default::default()
     };
     let key = [inbox_entry::Column::InboxHandle, inbox_entry::Column::Guid];
     let txn = state.db.begin().await?;
@@ -276,7 +281,7 @@ pub(super) async fn deliver(
     sync::record(&txn, actions.into_iter().collect()).await?;
     txn.commit().await?;
     state.search.wake();
-    Ok(())
+    Ok(id)
 }
 
 fn bearer(parts: &Parts) -> Option<&str> {

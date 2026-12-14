@@ -182,12 +182,13 @@ describe("syncEngine", () => {
   const readsGetMock = vi.fn()
 
   const provideApi = (
-    extra: { reads?: object; subscriptions?: object; collections?: object } = {},
+    extra: { reads?: object; subscriptions?: object; collections?: object; entries?: object } = {},
   ) =>
     apiContext.provide({
       subscriptions: { get: subscriptionsGetMock, ...extra.subscriptions },
       reads: { get: readsGetMock, ...extra.reads },
       collections: extra.collections,
+      entries: extra.entries,
     } as unknown as FollowAPI)
 
   beforeEach(async () => {
@@ -603,6 +604,52 @@ describe("syncEngine", () => {
     expect(useSubscriptionStore.getState().data["inbox/news"]).toBeUndefined()
     expect(await db.query.inboxesTable.findMany()).toEqual([])
     expect(await storedUnread()).toEqual({ news: 0 })
+  })
+
+  it("syncs an edited inbox article and acknowledges only the revision actually seen", async () => {
+    const id = "280050922547773440"
+    await seedCursor(50)
+    const entry = {
+      ...createEntry(id, "news", true),
+      inboxHandle: "news",
+      revision: 1,
+      seenRevision: 1,
+    }
+    await seedEntries({ ...entry, content: "Old" })
+    const get = vi.fn().mockResolvedValue({
+      data: {
+        feeds: { id: "news", type: "inbox" },
+        entries: { ...entry, content: "Current", title: "Edited", revision: 3 },
+      },
+    })
+    provideApi({ entries: { inbox: { get } } })
+    const update = (seq: number, data: Record<string, number>) =>
+      createAction({
+        id: seq,
+        model: "inbox_entry",
+        modelId: id,
+        action: "U",
+        data: { inboxId: "news", ...data },
+      })
+    deltaMock.mockResolvedValueOnce(
+      deltaResponse([
+        update(51, { revision: 2 }),
+        update(52, { revision: 3 }),
+        update(53, { seenRevision: 2 }),
+      ]),
+    )
+    await syncEngine.pull("interval")
+
+    expect(get).toHaveBeenCalledTimes(1)
+    const expected = {
+      title: "Edited",
+      content: "Current",
+      revision: 3,
+      seenRevision: 2,
+      read: true,
+    }
+    expect(useEntryStore.getState().data[id]).toMatchObject(expected)
+    expect((await EntryService.getEntryMany([id]))[0]).toMatchObject(expected)
   })
 
   it("tells the transaction queue how far the change log was applied", async () => {

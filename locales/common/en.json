@@ -57,6 +57,8 @@
   "feed_view_type.pictures": "Pictures",
   "feed_view_type.social_media": "Social Media",
   "feed_view_type.videos": "Videos",
+  "inbox.edited": "Edited",
+  "inbox.updated": "Updated",
   "modal.discard_changes.message": "Your changes have not been saved.",
   "modal.discard_changes.title": "Discard changes?",
   "ok": "OK",
