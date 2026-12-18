@@ -16,6 +16,6 @@
     "@follow/hooks": "workspace:*",
     "@follow/types": "workspace:*",
     "@follow/utils": "workspace:*",
-    "jotai": "3.0.2"
+    "jotai": "3.1.0"
   }
 }
