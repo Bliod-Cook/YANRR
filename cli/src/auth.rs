@@ -9,7 +9,7 @@ use reqwest::Url;
 use serde_json::{Value, json};
 use tempfile::NamedTempFile;
 
-use crate::{CliResult, Command, request};
+use crate::{CliResult, request};
 
 const URL: &str = "YANRR_MCP_URL";
 const TOKEN: &str = "YANRR_MCP_TOKEN";
@@ -25,16 +25,13 @@ pub enum Auth {
 }
 
 impl Auth {
-    pub fn run(self) -> CliResult<Value> {
+    pub fn run(&self) -> CliResult<Value> {
         let output = match self {
             Self::Login => {
                 let file = config_path()?;
                 let credentials = Credentials::prompt()?;
-                request(&credentials, Command::Tools)?;
+                request(&credentials, "tools/list", json!({}))?;
                 update(&file, Some(&credentials))?;
-                if io::stdin().is_terminal() {
-                    eprintln!("登录成功，凭据已保存。");
-                }
                 json!({"endpoint": credentials.endpoint.as_str(), "saved": file})
             }
             Self::Status => {

@@ -1,6 +1,6 @@
 use std::io;
 
-use clap::{Args, Parser};
+use clap::{Args, Parser, Subcommand};
 use serde::Serialize;
 
 use crate::auth::Auth;
@@ -17,13 +17,22 @@ pub struct Page {
     cursor: Option<String>,
 }
 
-/// Read YANRR feeds and manage inbox entries. Results are printed as JSON.
-#[derive(Parser, Serialize)]
+/// Read YANRR feeds and manage inbox entries.
+#[derive(Parser)]
 #[command(
     name = "yanrr",
     version,
-    after_help = "Run 'yanrr auth login' or set both YANRR_MCP_URL and YANRR_MCP_TOKEN.\nRun 'yanrr tools' to see the tools available to this token."
+    after_help = "Run 'yanrr auth login' or set both YANRR_MCP_URL and YANRR_MCP_TOKEN."
 )]
+pub struct Cli {
+    /// Print the full result as JSON.
+    #[arg(long, global = true)]
+    pub json: bool,
+    #[command(subcommand)]
+    pub command: Command,
+}
+
+#[derive(Subcommand, Serialize)]
 #[serde(
     tag = "name",
     content = "arguments",
@@ -35,8 +44,6 @@ pub enum Command {
     #[command(subcommand)]
     #[serde(skip)]
     Auth(Auth),
-    /// List permitted MCP tools and their schemas.
-    Tools,
     /// List subscriptions and unread counts.
     #[command(alias = "list_feeds")]
     ListFeeds {},

@@ -34,11 +34,14 @@ fn help_is_available_offline() {
         "list-inboxes",
         "add-to-inbox",
         "update-inbox-entry",
+        "--json",
         "YANRR_MCP_URL",
         "YANRR_MCP_TOKEN",
     ] {
         assert!(help.contains(name), "{name} missing from {help}");
     }
+    assert!(!help.contains("tools"));
+    assert!(!cli().arg("tools").output().unwrap().status.success());
 }
 
 #[test]
@@ -72,7 +75,7 @@ fn a_missing_token_fails_before_connecting() {
     );
 }
 
-fn success(output: Output) -> Value {
+fn success(output: Output) -> String {
     assert!(
         output.status.success(),
         "{}",
@@ -80,7 +83,62 @@ fn success(output: Output) -> Value {
     );
     assert!(!String::from_utf8_lossy(&output.stdout).contains("yanrr_test"));
     assert!(!String::from_utf8_lossy(&output.stderr).contains("yanrr_test"));
-    serde_json::from_slice(&output.stdout).unwrap()
+    String::from_utf8(output.stdout).unwrap()
+}
+
+fn json_output(output: Output) -> Value {
+    serde_json::from_str(&success(output)).unwrap()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn captured_output_is_text_unless_json_is_explicit() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let endpoint = format!("http://{}/api/mcp", listener.local_addr().unwrap());
+    let data = json!({
+        "entries": [{
+            "id": "1234567890123456789", "title": "一篇\n文章", "feedTitle": "订阅源",
+            "read": false, "starred": true, "excerpt": "only in JSON"
+        }],
+        "nextCursor": "123_7"
+    });
+    let result = json!({"jsonrpc":"2.0","id":1,"result":{"structuredContent":data}});
+    let app = Router::new().route(
+        "/api/mcp",
+        post(move |Json(body): Json<Value>| async move {
+            assert_eq!(body["method"], "tools/call");
+            assert_eq!(
+                body["params"],
+                json!({
+                    "name":"list_entries","arguments":{"unreadOnly":true,"starredOnly":false}
+                })
+            );
+            Json(result)
+        }),
+    );
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let run = |args: &[&str]| {
+        cli()
+            .env("YANRR_MCP_URL", &endpoint)
+            .env("YANRR_MCP_TOKEN", "yanrr_test")
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    let text = success(run(&["list-entries", "--unread-only"]));
+    assert!(
+        text.contains("●★  1234567890123456789  订阅源  一篇 文章"),
+        "{text}"
+    );
+    assert!(text.contains("--cursor 123_7"));
+    assert!(!text.contains("only in JSON"));
+    assert_eq!(
+        json_output(run(&["list-entries", "--unread-only", "--json"])),
+        data
+    );
+    assert_eq!(
+        json_output(run(&["--json", "list_entries", "--unread-only"])),
+        data
+    );
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -123,8 +181,8 @@ async fn login_validates_before_saving_and_logout_only_removes_local_access() {
         writeln!(child.stdin.take().unwrap(), "{url}\n{token}").unwrap();
         child.wait_with_output().unwrap()
     };
-    success(login(&format!("{site}/"), "yanrr_test"));
-    let status = || success(local().args(["auth", "status"]).output().unwrap());
+    assert!(success(login(&format!("{site}/"), "yanrr_test")).contains("登录成功"));
+    let status = || json_output(local().args(["auth", "status", "--json"]).output().unwrap());
     assert_eq!(status()["endpoint"], endpoint);
     assert_eq!(status()["source"], json!(file));
     let contents = fs::read(&file).unwrap();
@@ -139,23 +197,23 @@ async fn login_validates_before_saving_and_logout_only_removes_local_access() {
         assert_eq!(fs::read(&file).unwrap(), contents);
     }
     assert_eq!(
-        success(local().arg("list-feeds").output().unwrap()),
-        json!({"feeds":[]})
+        success(local().arg("list-feeds").output().unwrap()).trim(),
+        "暂无订阅源"
     );
 
     let override_url = "https://other.example/proxy/custom-mcp";
     let mut env = local();
-    env.args(["auth", "status"])
+    env.args(["--json", "auth", "status"])
         .env("YANRR_MCP_URL", override_url);
     assert!(!env.output().unwrap().status.success());
-    let overridden = success(
+    let overridden = json_output(
         env.env("YANRR_MCP_TOKEN", "yanrr_test_env")
             .output()
             .unwrap(),
     );
     assert_eq!(overridden["endpoint"], override_url);
     assert_eq!(overridden["source"], "environment");
-    success(local().args(["auth", "logout"]).output().unwrap());
+    assert!(success(local().args(["auth", "logout"]).output().unwrap()).contains("已清除"));
     assert!(!file.exists());
     assert_eq!(status()["configured"], false);
     assert!(env.output().unwrap().status.success());

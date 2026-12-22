@@ -1,5 +1,6 @@
 mod auth;
 mod command;
+mod output;
 
 use std::{
     error::Error,
@@ -13,7 +14,7 @@ use reqwest::{StatusCode, blocking::Client, header::ACCEPT, redirect::Policy};
 use serde_json::{Value, json};
 
 use auth::Credentials;
-use command::Command;
+use command::{Cli, Command};
 
 type CliResult<T> = Result<T, Box<dyn Error>>;
 
@@ -40,14 +41,8 @@ fn unpack(mut reply: Value, list_tools: bool) -> Result<Value, String> {
         .ok_or_else(|| "Missing MCP tool output".into())
 }
 
-fn request(credentials: &Credentials, command: Command) -> CliResult<Value> {
+fn request(credentials: &Credentials, method: &str, params: Value) -> CliResult<Value> {
     // YANRR serves stateless MCP. Each request carries the token and needs no session.
-    let list_tools = matches!(command, Command::Tools);
-    let (method, params) = if list_tools {
-        ("tools/list", json!({}))
-    } else {
-        ("tools/call", json!(command))
-    };
     let response = Client::builder()
         .redirect(Policy::none())
         .timeout(Duration::from_secs(30))
@@ -69,21 +64,26 @@ fn request(credentials: &Credentials, command: Command) -> CliResult<Value> {
         }
         _ => {}
     }
-    Ok(unpack(response.json()?, list_tools)?)
+    Ok(unpack(response.json()?, method == "tools/list")?)
 }
 
 fn run() -> CliResult<()> {
-    let output = match Command::parse() {
+    let Cli { json, mut command } = Cli::parse();
+    let result = match &mut command {
         Command::Auth(auth) => auth.run()?,
-        mut command => {
+        command => {
             let (credentials, _) = Credentials::load()?.ok_or("Run 'yanrr auth login' first.")?;
             command.read_content()?;
-            request(&credentials, command)?
+            request(&credentials, "tools/call", json!(command))?
         }
     };
     let mut stdout = io::stdout().lock();
-    serde_json::to_writer_pretty(&mut stdout, &output)?;
-    writeln!(stdout)?;
+    if json {
+        serde_json::to_writer_pretty(&mut stdout, &result)?;
+        writeln!(stdout)?;
+    } else {
+        writeln!(stdout, "{}", output::render(&command, &result)?)?;
+    }
     Ok(())
 }
 
@@ -91,7 +91,7 @@ fn main() -> ExitCode {
     match run() {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
-            eprintln!("yanrr: {error}");
+            eprintln!("yanrr: {}", output::line(&error.to_string()));
             ExitCode::FAILURE
         }
     }
@@ -103,7 +103,7 @@ mod tests {
 
     #[test]
     fn filters_are_typed_but_ids_and_cursors_remain_strings() {
-        let command = Command::parse_from([
+        let cli = Cli::parse_from([
             "yanrr",
             "list-entries",
             "--feed-id",
@@ -116,7 +116,7 @@ mod tests {
             "3",
         ]);
         assert_eq!(
-            json!(command),
+            json!(cli.command),
             json!({
                 "name": "list_entries", "arguments": {
                     "feedId": "1234567890123456789", "unreadOnly": true, "starredOnly": true,
@@ -128,7 +128,7 @@ mod tests {
 
     #[test]
     fn edits_distinguish_a_cleared_field_from_an_omitted_one() {
-        let command = Command::parse_from([
+        let cli = Cli::parse_from([
             "yanrr",
             "update-inbox-entry",
             "42",
@@ -137,7 +137,7 @@ mod tests {
             "--url=",
         ]);
         assert_eq!(
-            json!(command),
+            json!(cli.command),
             json!({
                 "name":"update_inbox_entry", "arguments": {"entryId":"42","revision":2,"url":""}
             })

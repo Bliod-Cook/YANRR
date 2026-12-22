@@ -24,10 +24,10 @@
 yanrr auth login
 yanrr auth status
 
-yanrr tools
+yanrr --help
 yanrr list-feeds
 yanrr list-entries --unread-only --limit 10
-yanrr search-entries "Rust"
+yanrr search-entries "Rust" --json
 yanrr get-entry 123
 yanrr list-recent-reads
 yanrr list-inboxes
@@ -37,7 +37,9 @@ yanrr update-inbox-entry 456 --revision 1 --title "日报修订版"
 
 凭据以明文保存在用户配置目录下的 `yanrr-cli/.env`（Windows 为 `%APPDATA%\yanrr-cli\.env`，Linux 默认为 `~/.config/yanrr-cli/.env`）。`yanrr auth status` 离线显示端点和凭据来源。`yanrr auth logout` 只清除本地凭据，服务端令牌仍有效。脚本可同时设置 `YANRR_MCP_URL`（完整端点）和 `YANRR_MCP_TOKEN` 覆盖本地配置。
 
-命令也接受 MCP 原名（如 `list_entries`）。成功时输出 JSON，失败时向标准错误输出原因并以非零状态退出。用 `--cursor` 传回 `nextCursor` 翻页，用 `--offset` 传回 `nextOffset` 继续读取正文。编辑时使用 `get-entry` 或上次写入返回的 `revision`，省略的字段保持不变。
+默认输出简易文本，管道和重定向也一样。文章列表中 `●` 表示未读，`○` 表示已读，`★` 表示已收藏。需要完整 JSON 的脚本请显式加 `--json`，可放在子命令前后。失败时向标准错误输出原因并以非零状态退出。
+
+命令也接受 MCP 原名（如 `list_entries`）。用 `--cursor` 传回 `nextCursor` 翻页，用 `--offset` 传回 `nextOffset` 继续读取正文。编辑时使用 `get-entry` 或上次写入返回的 `revision`，省略的字段保持不变。
 
 ## 开发
 
