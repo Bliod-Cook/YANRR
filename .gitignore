@@ -39,7 +39,8 @@ buildServer.json
 # Mobile local E2E build artifacts
 apps/mobile/build-*.tar.gz
 
-# Server
+# Rust
+cli/target/
 server/target/
 server/config.toml
 server/data/

@@ -1,8 +1,8 @@
-# Builds the server, web, desktop and Android apps for a version tag and releases them.
+# Builds and releases the server, CLI, web, desktop and Android apps for a version tag.
 #
-# To release: set the version in apps/desktop/package.json, apps/mobile/package.json and
-# server/Cargo.toml, run `cargo check` in server/ to update Cargo.lock, commit, and push the tag
-# `v<version>`. A manual run only builds, to try the workflow.
+# To release: set the version in apps/desktop/package.json, apps/mobile/package.json,
+# server/Cargo.toml and cli/Cargo.toml. Run `cargo check` in server/ and cli/ to update both
+# Cargo.lock files, commit, and push the tag `v<version>`. A manual run only builds.
 #
 # Secrets:
 #   ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD
@@ -36,6 +36,7 @@ jobs:
           desktop=$(node -p 'require("./apps/desktop/package.json").version')
           mobile=$(node -p 'require("./apps/mobile/package.json").version')
           server=$(sed -n 's/^version = "\(.*\)"$/\1/p' server/Cargo.toml | head -n 1)
+          cli=$(sed -n 's/^version = "\(.*\)"$/\1/p' cli/Cargo.toml | head -n 1)
           version=$desktop
           if [ "$GITHUB_EVENT_NAME" = push ] && [ "$GITHUB_REF_TYPE" = tag ]; then version=${GITHUB_REF_NAME#v}; fi
           # The Android version code is made of the three numbers
@@ -43,8 +44,9 @@ jobs:
             echo "::error::$version is not a major.minor.patch version"
             exit 1
           fi
-          if [ "$desktop" != "$version" ] || [ "$mobile" != "$version" ] || [ "$server" != "$version" ]; then
-            echo "::error::Expected $version, got desktop $desktop, mobile $mobile, server $server"
+          if [ "$desktop" != "$version" ] || [ "$mobile" != "$version" ] ||
+             [ "$server" != "$version" ] || [ "$cli" != "$version" ]; then
+            echo "::error::Expected $version, got desktop $desktop, mobile $mobile, server $server, CLI $cli"
             exit 1
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
@@ -102,6 +104,47 @@ jobs:
             server/target/release/yanrr
             server/target/release/yanrr-image-proxy
             server/target/release/yanrr-transcription
+          if-no-files-found: error
+
+  cli:
+    name: Build the CLI (${{ matrix.platform }})
+    needs: version
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-latest
+            platform: windows-amd64
+          - runner: ubuntu-24.04
+            platform: linux-amd64
+          - runner: ubuntu-24.04-arm
+            platform: linux-arm64
+          - runner: macos-15-intel
+            platform: macos-amd64
+          - runner: macos-15
+            platform: macos-arm64
+    runs-on: ${{ matrix.runner }}
+    defaults:
+      run:
+        working-directory: cli
+    env:
+      ARCHIVE: yanrr-cli-${{ needs.version.outputs.version }}-${{ matrix.platform }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: cli
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - run: cargo build --release --locked
+      - if: runner.os == 'Windows'
+        run: Compress-Archive -LiteralPath target/release/yanrr.exe -DestinationPath "$env:ARCHIVE.zip"
+      - if: runner.os != 'Windows'
+        run: tar -czf "$ARCHIVE.tar.gz" -C target/release yanrr
+      - uses: actions/upload-artifact@v7
+        with:
+          name: cli-${{ matrix.platform }}
+          path: cli/${{ env.ARCHIVE }}.*
           if-no-files-found: error
 
   docker:
@@ -286,7 +329,7 @@ jobs:
   release:
     name: Release
     if: github.event_name == 'push' && github.ref_type == 'tag'
-    needs: [version, web, server, docker, desktop, android]
+    needs: [version, web, server, cli, docker, desktop, android]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -313,6 +356,8 @@ jobs:
           generate_release_notes: true
           files: |
             yanrr-server-*.tar.gz
+            artifacts/cli-*/yanrr-cli-*.zip
+            artifacts/cli-*/yanrr-cli-*.tar.gz
             artifacts/desktop-*/**/Yanrr-*
             artifacts/android/Yanrr-*.apk
             server/compose.yaml
