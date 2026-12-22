@@ -93,6 +93,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: server
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo build --release --locked
       - uses: actions/upload-artifact@v7
         with:
@@ -193,7 +194,8 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version-file: .nvmrc
-          cache: pnpm
+          # Only Linux can reuse the pnpm cache populated by CI on main.
+          cache: ${{ runner.os == 'Linux' && 'pnpm' || '' }}
       # appdmg makes the DMG and builds native modules with node-gyp
       - if: runner.os == 'macOS'
         run: brew install python-setuptools && pnpm add -g appdmg
@@ -273,7 +275,7 @@ jobs:
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
           VERSION: ${{ needs.version.outputs.version }}
         run: |
-          ./gradlew assembleRelease -PreactNativeArchitectures=arm64-v8a
+          ./gradlew :app:assembleRelease --build-cache -PreactNativeArchitectures=arm64-v8a
           mv app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/Yanrr-$VERSION-android.apk"
       - uses: actions/upload-artifact@v7
         with:
